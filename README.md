@@ -355,6 +355,8 @@ APIが起動したら http://localhost:8000/docs でSwagger UIを確認できま
 | GET | `/pythagorean?year=2024` | 全チームのピタゴラス勝率 |
 | GET | `/metrics` | 年次MAE推移（Marcel vs ML） |
 
+`sort_by` に使える値：打者 `OPS` / `AVG` / `HR` / `RBI`、投手 `ERA` / `WHIP` / `SO` / `W`。それ以外の値を渡すと 422 を返します。
+
 ### レスポンス例
 
 ```bash
