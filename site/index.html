@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NPB成績予測 / NPB Predictions</title>
+<meta name="description" content="NPB (Japanese pro baseball) player and team projections: Marcel + Bayesian correction + ML, team Monte Carlo simulation. Data: baseball-data.com / npb.jp.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BE%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.0/plotly.min.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="ball">⚾</span> <span id="title">NPB</span> <span id="season" class="muted"></span></div>
+  <div class="lang">
+    <button data-lang="ja" type="button">日本語</button>
+    <button data-lang="en" type="button">English</button>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main id="app"><p class="muted">Loading…</p></main>
+<footer id="footer"></footer>
+</body>
+</html>

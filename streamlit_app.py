@@ -9,6 +9,7 @@ Data sources:
 """
 
 import json
+import os
 import urllib.error
 import urllib.request
 
@@ -44,7 +45,10 @@ def team_disp(team_ja: str) -> str:
     return team_ja
 
 
-BASE_URL = "https://raw.githubusercontent.com/yasumorishima/npb-prediction/main/"
+# NPB_APP_BASE_URL lets the static-site build and the tests read the files of a
+# local checkout (file:///.../) instead of GitHub raw; the default is unchanged.
+BASE_URL = os.environ.get(
+    "NPB_APP_BASE_URL", "https://raw.githubusercontent.com/yasumorishima/npb-prediction/main/")
 
 
 def _published(name: str):
@@ -648,7 +652,7 @@ def render_radar_chart(row: pd.Series, title: str = "", color: str = "#00e5ff") 
         _norm_obp(_safe_float(row["OBP"])),
         _norm_slg(_safe_float(row["SLG"])),
         _norm_woba(_safe_float(row.get("wOBA", 0.320))),
-        _norm_wrc_plus(_safe_float(row.get("wRC_plus", 100))),
+        _norm_wrc_plus(_safe_float(row.get("wRC+", 100))),
     ]
     ha = HITTER_AVG
     avg_values = [
@@ -840,35 +844,13 @@ def page_top(data: dict):
         team_glow = NPB_TEAM_GLOW.get(selected_team, "#00e5ff")
 
         # 打者一覧
-        team_hitters = mh[(mh["team"] == selected_team) & (mh["PA"] >= 100)].sort_values("OPS", ascending=False)
-        st.markdown(f"### {t('team_batters_title').format(team=selected_team)}")
+        team_hitters = team_hitters_of(mh, selected_team)
+        st.markdown(f"### {t('team_batters_title').format(team=team_disp(selected_team))}")
         st.caption(t("batter_pred_caption"))
         if team_hitters.empty:
-            st.info(t("no_data_pa").format(team=selected_team))
+            st.info(t("no_data_pa").format(team=team_disp(selected_team)))
         else:
-            display_h = team_hitters[["player", "AVG", "HR", "RBI", "H", "BB", "SB", "OBP", "SLG", "OPS"]].copy()
-            if "data_years" in team_hitters.columns:
-                display_h["注"] = team_hitters["data_years"].apply(
-                    lambda v: "⚠️直近1年のみ" if int(v) == 1 else ("📊直近2年のみ" if int(v) == 2 else "")
-                ).values
-            display_h.columns = (
-                [t("col_player"), t("col_avg"), t("col_hr"), t("col_rbi"), t("col_h"),
-                 t("col_bb"), t("col_sb"), t("col_obp"), t("col_slg"), "OPS", "注"]
-                if "注" in display_h.columns else
-                [t("col_player"), t("col_avg"), t("col_hr"), t("col_rbi"), t("col_h"),
-                 t("col_bb"), t("col_sb"), t("col_obp"), t("col_slg"), "OPS"]
-            )
-            display_h["打率"] = display_h["打率"].apply(lambda x: f".{int(x*1000):03d}")
-            display_h["本塁打"] = display_h["本塁打"].apply(lambda x: f"{x:.0f}")
-            display_h["打点"] = display_h["打点"].apply(lambda x: f"{x:.0f}")
-            display_h["安打"] = display_h["安打"].apply(lambda x: f"{x:.0f}")
-            display_h["四球"] = display_h["四球"].apply(lambda x: f"{x:.0f}")
-            display_h["盗塁"] = display_h["盗塁"].apply(lambda x: f"{x:.0f}")
-            display_h["出塁率"] = display_h["出塁率"].apply(lambda x: f"{x:.3f}")
-            display_h["長打率"] = display_h["長打率"].apply(lambda x: f"{x:.3f}")
-            display_h["OPS"] = display_h["OPS"].apply(lambda x: f"{x:.3f}")
-            display_h = display_h.reset_index(drop=True)
-            display_h.index = display_h.index + 1
+            display_h = team_hitter_table(team_hitters)
             st.dataframe(display_h, use_container_width=True, height=min(400, len(display_h) * 40 + 60))
             if "data_years" in team_hitters.columns and (team_hitters["data_years"] <= 2).any():
                 st.caption(t("data_years_legend"))
@@ -876,29 +858,13 @@ def page_top(data: dict):
                 st.markdown(t("batter_stats_help"))
 
         # 投手一覧
-        team_pitchers = mp[(mp["team"] == selected_team) & (mp["IP"] >= 30)].sort_values("ERA", ascending=True)
-        st.markdown(f"### {t('team_pitchers_title').format(team=selected_team)}")
+        team_pitchers = team_pitchers_of(mp, selected_team)
+        st.markdown(f"### {t('team_pitchers_title').format(team=team_disp(selected_team))}")
         st.caption(t("pitcher_pred_caption"))
         if team_pitchers.empty:
-            st.info(t("no_data_ip").format(team=selected_team))
+            st.info(t("no_data_ip").format(team=team_disp(selected_team)))
         else:
-            display_p = team_pitchers[["player", "ERA", "W", "SO", "IP", "WHIP"]].copy()
-            if "data_years" in team_pitchers.columns:
-                display_p["注"] = team_pitchers["data_years"].apply(
-                    lambda v: "⚠️直近1年のみ" if int(v) == 1 else ("📊直近2年のみ" if int(v) == 2 else "")
-                ).values
-            display_p.columns = (
-                [t("col_player"), t("col_era"), t("col_w"), t("col_so"), t("col_ip"), "WHIP", "注"]
-                if "注" in display_p.columns else
-                [t("col_player"), t("col_era"), t("col_w"), t("col_so"), t("col_ip"), "WHIP"]
-            )
-            display_p["防御率"] = display_p["防御率"].apply(lambda x: f"{x:.2f}")
-            display_p["勝利"] = display_p["勝利"].apply(lambda x: f"{x:.0f}")
-            display_p["奪三振"] = display_p["奪三振"].apply(lambda x: f"{x:.0f}")
-            display_p["投球回"] = display_p["投球回"].apply(lambda x: f"{x:.0f}")
-            display_p["WHIP"] = display_p["WHIP"].apply(lambda x: f"{x:.2f}")
-            display_p = display_p.reset_index(drop=True)
-            display_p.index = display_p.index + 1
+            display_p = team_pitcher_table(team_pitchers)
             st.dataframe(display_p, use_container_width=True, height=min(400, len(display_p) * 40 + 60))
             if "data_years" in team_pitchers.columns and (team_pitchers["data_years"] <= 2).any():
                 st.caption(t("data_years_legend"))
@@ -908,7 +874,7 @@ def page_top(data: dict):
         # 計算対象外選手
         missing_for_team = _get_missing_players(data).get(selected_team, [])
         if missing_for_team:
-            with st.expander(t("missing_expander_team").format(team=selected_team, n=len(missing_for_team))):
+            with st.expander(t("missing_expander_team").format(team=team_disp(selected_team), n=len(missing_for_team))):
                 st.caption(t("missing_caption_team"))
                 for m in missing_for_team:
                     if m["kind"] == "foreign":
@@ -920,7 +886,7 @@ def page_top(data: dict):
         # TOP3 打者
         st.markdown(f"### {t('top3_batters')}")
         st.caption(t("top3_batters_caption"))
-        top_hitters = mh[mh["PA"] >= 200].nlargest(3, "wRC+")
+        top_hitters = top3_hitters(mh)
 
         medals = ["🥇", "🥈", "🥉"]
         for i, (_, row) in enumerate(top_hitters.iterrows()):
@@ -934,7 +900,7 @@ def page_top(data: dict):
         st.markdown(f"### {t('top3_pitchers')}")
         st.caption(t("top3_pitchers_caption"))
         mp_saber = _ensure_pitcher_saber(mp)
-        top_pitchers = mp_saber[mp_saber["IP"] >= 100].nsmallest(3, "FIP")
+        top_pitchers = top3_pitchers(mp_saber)
 
         for i, (_, row) in enumerate(top_pitchers.iterrows()):
             glow = NPB_TEAM_GLOW.get(row.get("team", ""), "#00e5ff")
@@ -946,7 +912,7 @@ def page_top(data: dict):
         # リリーフ投手 TOP3
         st.markdown(f"### {t('top3_relievers')}")
         st.caption(t("top3_relievers_caption"))
-        top_relievers = mp_saber[(mp_saber["IP"] >= 20) & (mp_saber["IP"] < 100)].nsmallest(3, "FIP")
+        top_relievers = top3_relievers(mp_saber)
         for i, (_, row) in enumerate(top_relievers.iterrows()):
             glow = NPB_TEAM_GLOW.get(row.get("team", ""), "#00e5ff")
             st.markdown(f"<div style='text-align:center;font-size:24px;'>{medals[i]}</div>",
@@ -957,6 +923,165 @@ def page_top(data: dict):
 
 QUICK_HITTERS = ["牧", "近藤", "サンタナ", "宮崎", "佐藤輝", "細川", "坂倉", "万波"]
 QUICK_PITCHERS = ["才木", "モイネロ", "宮城", "戸郷", "東", "高橋宏", "伊藤大", "山下"]
+
+
+# --- Selections and tables shared by the pages and the static site (site_build/) ---
+
+
+def _dy_note(v) -> str:
+    return t("dy_note_1") if int(v) == 1 else (t("dy_note_2") if int(v) == 2 else "")
+
+
+def team_hitters_of(mh: pd.DataFrame, team: str) -> pd.DataFrame:
+    return mh[(mh["team"] == team) & (mh["PA"] >= 100)].sort_values("OPS", ascending=False)
+
+
+def team_pitchers_of(mp: pd.DataFrame, team: str) -> pd.DataFrame:
+    return mp[(mp["team"] == team) & (mp["IP"] >= 30)].sort_values("ERA", ascending=True)
+
+
+def team_hitter_table(team_hitters: pd.DataFrame) -> pd.DataFrame:
+    """Top page: one team's batters, formatted. Formats by the source column
+    names before renaming (renaming first and then indexing by the Japanese
+    names raised KeyError in English, found 2026-12-04)."""
+    d = team_hitters[["player", "AVG", "HR", "RBI", "H", "BB", "SB", "OBP", "SLG", "OPS"]].copy()
+    d["AVG"] = d["AVG"].apply(lambda x: f".{int(x*1000):03d}")
+    for c in ("HR", "RBI", "H", "BB", "SB"):
+        d[c] = d[c].apply(lambda x: f"{x:.0f}")
+    for c in ("OBP", "SLG", "OPS"):
+        d[c] = d[c].apply(lambda x: f"{x:.3f}")
+    cols = [t("col_player"), t("col_avg"), t("col_hr"), t("col_rbi"), t("col_h"),
+            t("col_bb"), t("col_sb"), t("col_obp"), t("col_slg"), "OPS"]
+    if "data_years" in team_hitters.columns:
+        d["note"] = team_hitters["data_years"].apply(_dy_note).values
+        cols.append(t("col_note"))
+    d.columns = cols
+    d = d.reset_index(drop=True)
+    d.index = d.index + 1
+    return d
+
+
+def team_pitcher_table(team_pitchers: pd.DataFrame) -> pd.DataFrame:
+    d = team_pitchers[["player", "ERA", "W", "SO", "IP", "WHIP"]].copy()
+    d["ERA"] = d["ERA"].apply(lambda x: f"{x:.2f}")
+    for c in ("W", "SO", "IP"):
+        d[c] = d[c].apply(lambda x: f"{x:.0f}")
+    d["WHIP"] = d["WHIP"].apply(lambda x: f"{x:.2f}")
+    cols = [t("col_player"), t("col_era"), t("col_w"), t("col_so"), t("col_ip"), "WHIP"]
+    if "data_years" in team_pitchers.columns:
+        d["note"] = team_pitchers["data_years"].apply(_dy_note).values
+        cols.append(t("col_note"))
+    d.columns = cols
+    d = d.reset_index(drop=True)
+    d.index = d.index + 1
+    return d
+
+
+def top3_hitters(mh: pd.DataFrame) -> pd.DataFrame:
+    return mh[mh["PA"] >= 200].nlargest(3, "wRC+")
+
+
+def top3_pitchers(mp_saber: pd.DataFrame) -> pd.DataFrame:
+    return mp_saber[mp_saber["IP"] >= 100].nsmallest(3, "FIP")
+
+
+def top3_relievers(mp_saber: pd.DataFrame) -> pd.DataFrame:
+    return mp_saber[(mp_saber["IP"] >= 20) & (mp_saber["IP"] < 100)].nsmallest(3, "FIP")
+
+
+HITTER_RANK_FMT = {"OPS": ".3f", "AVG": ".3f", "HR": ".0f", "RBI": ".0f", "wOBA": ".3f", "wRC+": ".0f",
+                   "bayes_OPS": ".3f"}
+PITCHER_RANK_FMT = {"ERA": ".2f", "WHIP": ".2f", "SO": ".0f", "W": ".0f",
+                    "FIP": ".2f", "K_pct": ".1f", "BB_pct": ".1f", "K_BB_pct": ".1f",
+                    "K9": ".2f", "BB9": ".2f", "HR9": ".2f", "bayes_ERA": ".2f"}
+PITCHER_RANK_ASCENDING = ("ERA", "WHIP", "FIP", "BB_pct", "BB9", "HR9", "bayes_ERA")
+
+
+def hitter_sort_labels(mh: pd.DataFrame) -> dict:
+    sort_labels = {
+        t("sort_ops"): "OPS", t("sort_avg"): "AVG",
+        t("sort_hr"): "HR", t("sort_rbi"): "RBI",
+    }
+    if "wOBA" in mh.columns:
+        sort_labels[t("sort_woba")] = "wOBA"
+        sort_labels[t("sort_wrcplus")] = "wRC+"
+    if "bayes_OPS" in mh.columns:
+        sort_labels[t("sort_bayes_ops")] = "bayes_OPS"
+    return sort_labels
+
+
+def hitter_ranking(mh: pd.DataFrame, sort_by: str, top_n: int) -> pd.DataFrame:
+    return mh[mh["PA"] >= 200].sort_values(sort_by, ascending=False).head(top_n).reset_index(drop=True)
+
+
+def pitcher_sort_labels(mp: pd.DataFrame) -> dict:
+    sort_labels = {
+        t("sort_era"): "ERA", t("sort_whip"): "WHIP",
+        t("sort_so"): "SO", t("sort_w"): "W",
+    }
+    if "FIP" in mp.columns:
+        sort_labels[t("sort_fip")] = "FIP"
+        sort_labels[t("sort_k_pct")] = "K_pct"
+        sort_labels[t("sort_bb_pct")] = "BB_pct"
+        sort_labels[t("sort_k_bb_pct")] = "K_BB_pct"
+        sort_labels[t("sort_k9")] = "K9"
+        sort_labels[t("sort_bb9")] = "BB9"
+        sort_labels[t("sort_hr9")] = "HR9"
+    if "bayes_ERA" in mp.columns:
+        sort_labels[t("sort_bayes_era")] = "bayes_ERA"
+    return sort_labels
+
+
+def pitcher_ranking(mp: pd.DataFrame, sort_by: str, top_n: int, relievers: bool = False) -> pd.DataFrame:
+    ascending = sort_by in PITCHER_RANK_ASCENDING
+    pool = mp[(mp["IP"] >= 20) & (mp["IP"] < 100)] if relievers else mp[mp["IP"] >= 100]
+    return pool.sort_values(sort_by, ascending=ascending).head(top_n).reset_index(drop=True)
+
+
+def sim_prob_table(lg: pd.DataFrame) -> pd.DataFrame:
+    """Team simulation page: probability table of one league (rows already sorted)."""
+    prob_df = lg[["team", "p_pennant", "p_cs", "p_last",
+                  "median_wins", "mean_wins"]].copy()
+    prob_df.columns = [
+        t("team_label"), t("p_pennant"), t("p_cs"), t("p_last"),
+        t("median_wins"), t("mean_wins"),
+    ]
+    for col in [t("p_pennant"), t("p_cs"), t("p_last")]:
+        prob_df[col] = prob_df[col].apply(lambda x: f"{x * 100:.1f}%")
+    for col in [t("median_wins"), t("mean_wins")]:
+        prob_df[col] = prob_df[col].apply(lambda x: f"{x:.1f}")
+    prob_df[t("team_label")] = lg["team"].apply(team_disp)
+    prob_df = prob_df.reset_index(drop=True)
+    prob_df.index = prob_df.index + 1
+    return prob_df
+
+
+def standings_sim_table(mc_lg: pd.DataFrame) -> pd.DataFrame:
+    """Standings page: Monte Carlo summary of one league (rows already sorted)."""
+    mc_disp = mc_lg[["team", "p_pennant", "p_cs", "median_wins"]].copy()
+    mc_disp.columns = [t("team_label"), t("p_pennant"), t("p_cs"), t("median_wins")]
+    mc_disp[t("team_label")] = mc_lg["team"].apply(team_disp)
+    mc_disp[t("p_pennant")] = mc_lg["p_pennant"].apply(lambda x: f"{x * 100:.1f}%")
+    mc_disp[t("p_cs")] = mc_lg["p_cs"].apply(lambda x: f"{x * 100:.1f}%")
+    mc_disp[t("median_wins")] = mc_lg["median_wins"].apply(lambda x: f"{x:.1f}")
+    mc_disp = mc_disp.reset_index(drop=True)
+    mc_disp.index = mc_disp.index + 1
+    return mc_disp
+
+
+def historical_year(data: dict, year: int) -> tuple[pd.DataFrame, bool]:
+    """Standings page, past seasons: one year's table with the Marcel pre-season
+    wins merged in (they exist from 2018)."""
+    pyth = data["pythagorean"]
+    df = pyth[pyth["year"] == year].copy()
+    mth = data.get("marcel_team_historical", pd.DataFrame())
+    df_marcel = mth[mth["year"] == year] if not mth.empty else pd.DataFrame()
+    has_marcel = not df_marcel.empty
+    if has_marcel:
+        df = df.merge(df_marcel[["team", "pred_W"]], on="team", how="left")
+    else:
+        df["pred_W"] = np.nan
+    return df, has_marcel
 
 
 def page_hitter_prediction(data: dict):
@@ -1196,7 +1321,8 @@ def page_team_wpct(data: dict):
 
     col1, col2 = st.columns(2)
     team = col1.selectbox(t("team_label"), TEAMS, key="team_wpct", format_func=team_disp)
-    year = col2.slider(t("year_label"), 2015, 2025, 2025, key="team_year")
+    # Last season = DATA_END_YEAR (was hard-coded 2025), as in pythagorean_2015_{DATA_END_YEAR}.csv
+    year = col2.slider(t("year_label"), 2015, DATA_END_YEAR, DATA_END_YEAR, key="team_year")
 
     mask = pyth["team"].str.contains(_norm(team), na=False) & (pyth["year"] == year)
     matched = pyth[mask]
@@ -1212,8 +1338,8 @@ def page_team_wpct(data: dict):
                 border-radius:12px;padding:16px;margin:8px 0;box-shadow:0 0 15px {glow}22;
                 font-family:'Segoe UI',sans-serif;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <span style="color:{glow};font-size:20px;font-weight:bold;">{team}</span>
-        <span style="color:#888;font-size:14px;">{year}年</span>
+        <span style="color:{glow};font-size:20px;font-weight:bold;">{team_disp(team)}</span>
+        <span style="color:#888;font-size:14px;">{t("year_fmt").format(year=year)}</span>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div style="text-align:center;padding:8px;background:#1a1a2e;border-radius:8px;">
@@ -1231,7 +1357,7 @@ def page_team_wpct(data: dict):
         <div style="text-align:center;padding:8px;background:#1a1a2e;border-radius:8px;">
           <div style="color:#888;font-size:11px;">{t("expected_wins")}</div>
           <div style="color:#ffaa44;font-size:18px;font-weight:bold;">{row['pyth_W_npb']:.1f}
-            <span style="font-size:12px;color:{'#4CAF50' if row['diff_W_npb']<=0 else '#ff4466'};">({-row['diff_W_npb']:+.1f} vs 実際)</span>
+            <span style="font-size:12px;color:{'#4CAF50' if row['diff_W_npb']<=0 else '#ff4466'};">({-row['diff_W_npb']:+.1f} {t("vs_actual")})</span>
           </div>
         </div>
       </div>
@@ -1265,7 +1391,7 @@ def _leaderboard_card(rank: int, row: pd.Series, stat_key: str, fmt: str, glow: 
                   font-family:'Segoe UI',sans-serif;min-width:max-content;">
         <span style="min-width:24px;font-size:16px;text-align:center;">{medal or rank}</span>
         <span style="flex:1;color:#e0e0e0;font-weight:bold;white-space:nowrap;">{row['player']}{dy_badge}</span>
-        <span style="color:#888;font-size:12px;white-space:nowrap;">{row['team']}</span>
+        <span style="color:#888;font-size:12px;white-space:nowrap;">{team_disp(row['team'])}</span>
         <span style="min-width:50px;text-align:right;color:#00e5ff;font-size:16px;font-weight:bold;">{val:{fmt}}</span>
       </div>
     </div>"""
@@ -1323,23 +1449,12 @@ def page_hitter_rankings(data: dict):
 
     col1, col2 = st.columns(2)
     top_n = col1.slider(t("show_n"), 5, 50, 20, key="hitter_rank_n")
-    sort_labels = {
-        t("sort_ops"): "OPS", t("sort_avg"): "AVG",
-        t("sort_hr"): "HR", t("sort_rbi"): "RBI",
-    }
-    if "wOBA" in mh.columns:
-        sort_labels[t("sort_woba")] = "wOBA"
-        sort_labels[t("sort_wrcplus")] = "wRC+"
-    if "bayes_OPS" in mh.columns:
-        sort_labels[t("sort_bayes_ops")] = "bayes_OPS"
+    sort_labels = hitter_sort_labels(mh)
     sort_label = col2.selectbox(t("sort_by"), list(sort_labels.keys()), key="hitter_rank_sort")
     sort_by = sort_labels[sort_label]
 
-    df = mh[mh["PA"] >= 200].sort_values(sort_by, ascending=False).head(top_n).reset_index(drop=True)
-
-    fmt_map = {"OPS": ".3f", "AVG": ".3f", "HR": ".0f", "RBI": ".0f", "wOBA": ".3f", "wRC+": ".0f",
-               "bayes_OPS": ".3f"}
-    fmt = fmt_map.get(sort_by, ".3f")
+    df = hitter_ranking(mh, sort_by, top_n)
+    fmt = HITTER_RANK_FMT.get(sort_by, ".3f")
 
     cards = ""
     for i, (_, row) in enumerate(df.iterrows()):
@@ -1363,30 +1478,12 @@ def page_pitcher_rankings(data: dict):
 
     col1, col2 = st.columns(2)
     top_n = col1.slider(t("show_n"), 5, 50, 20, key="pitcher_rank_n")
-    sort_labels = {
-        t("sort_era"): "ERA", t("sort_whip"): "WHIP",
-        t("sort_so"): "SO", t("sort_w"): "W",
-    }
-    if "FIP" in mp.columns:
-        sort_labels[t("sort_fip")] = "FIP"
-        sort_labels[t("sort_k_pct")] = "K_pct"
-        sort_labels[t("sort_bb_pct")] = "BB_pct"
-        sort_labels[t("sort_k_bb_pct")] = "K_BB_pct"
-        sort_labels[t("sort_k9")] = "K9"
-        sort_labels[t("sort_bb9")] = "BB9"
-        sort_labels[t("sort_hr9")] = "HR9"
-    if "bayes_ERA" in mp.columns:
-        sort_labels[t("sort_bayes_era")] = "bayes_ERA"
+    sort_labels = pitcher_sort_labels(mp)
     sort_label = col2.selectbox(t("sort_by"), list(sort_labels.keys()), key="pitcher_rank_sort")
     sort_by = sort_labels[sort_label]
 
-    ascending = sort_by in ("ERA", "WHIP", "FIP", "BB_pct", "BB9", "HR9", "bayes_ERA")
-    df = mp[mp["IP"] >= 100].sort_values(sort_by, ascending=ascending).head(top_n).reset_index(drop=True)
-
-    fmt_map = {"ERA": ".2f", "WHIP": ".2f", "SO": ".0f", "W": ".0f",
-               "FIP": ".2f", "K_pct": ".1f", "BB_pct": ".1f", "K_BB_pct": ".1f",
-               "K9": ".2f", "BB9": ".2f", "HR9": ".2f", "bayes_ERA": ".2f"}
-    fmt = fmt_map.get(sort_by, ".2f")
+    df = pitcher_ranking(mp, sort_by, top_n)
+    fmt = PITCHER_RANK_FMT.get(sort_by, ".2f")
 
     # 表示ラベル（K_pct → K% のように変換）
     display_suffix = {"K_pct": "%", "BB_pct": "%", "K_BB_pct": "%"}
@@ -1405,7 +1502,7 @@ def page_pitcher_rankings(data: dict):
     st.markdown("---")
     with st.expander(t("reliever_rank_title")):
         st.caption(t("reliever_rank_caption"))
-        df_rel = mp[(mp["IP"] >= 20) & (mp["IP"] < 100)].sort_values(sort_by, ascending=ascending).head(top_n).reset_index(drop=True)
+        df_rel = pitcher_ranking(mp, sort_by, top_n, relievers=True)
         cards_rel = ""
         for i, (_, row) in enumerate(df_rel.iterrows()):
             glow = NPB_TEAM_GLOW.get(row["team"], "#00e5ff")
@@ -1577,14 +1674,7 @@ def page_pythagorean_standings(data: dict):
                 if mc_lg.empty:
                     continue
                 st.markdown(f"**{label}**")
-                mc_disp = mc_lg[["team", "p_pennant", "p_cs", "median_wins"]].copy()
-                mc_disp.columns = [t("team_label"), t("p_pennant"), t("p_cs"), t("median_wins")]
-                mc_disp[t("team_label")] = mc_lg["team"].apply(team_disp)
-                mc_disp[t("p_pennant")] = mc_lg["p_pennant"].apply(lambda x: f"{x * 100:.1f}%")
-                mc_disp[t("p_cs")] = mc_lg["p_cs"].apply(lambda x: f"{x * 100:.1f}%")
-                mc_disp[t("median_wins")] = mc_lg["median_wins"].apply(lambda x: f"{x:.1f}")
-                mc_disp = mc_disp.reset_index(drop=True)
-                mc_disp.index = mc_disp.index + 1
+                mc_disp = standings_sim_table(mc_lg)
                 st.dataframe(mc_disp, use_container_width=True)
 
         with st.expander(t("missing_expander_all")):
@@ -1607,7 +1697,7 @@ def page_pythagorean_standings(data: dict):
                             else:
                                 parts.append(f"{m['name']}（{t('rookie_no_data')}, {t('wraa_zero_inline')}）")
                         names_str = sep.join(parts)
-                        st.markdown(f"- **{team_disp(team)}**: {mc}名 — {names_str}")
+                        st.markdown(f"- **{team_disp(team)}**: {t('n_players').format(n=mc)} — {names_str}")
 
         with st.expander(t("method_expander")):
             st.markdown(t("method_content"))
@@ -1621,18 +1711,7 @@ def page_pythagorean_standings(data: dict):
 
     years = sorted(pyth["year"].unique())
     year = st.selectbox(t("year_label"), [int(y) for y in years], index=len(years) - 1, key="pyth_year")
-    df = pyth[pyth["year"] == year].copy()
-
-    # Marcel事前予測データ（2018年以降のみ存在）
-    mth = data.get("marcel_team_historical", pd.DataFrame())
-    df_marcel = mth[mth["year"] == year] if not mth.empty else pd.DataFrame()
-    has_marcel = not df_marcel.empty
-
-    # Marcel予測をpythデータにマージ
-    if has_marcel:
-        df = df.merge(df_marcel[["team", "pred_W"]], on="team", how="left")
-    else:
-        df["pred_W"] = np.nan
+    df, has_marcel = historical_year(data, year)
 
     for league, label in [("CL", t("central_league")), ("PL", t("pacific_league"))]:
         lg = df[df["league"] == league].sort_values("actual_WPCT", ascending=False).reset_index(drop=True)
@@ -1730,21 +1809,7 @@ def page_team_simulation(data: dict):
 
         # 確率テーブル
         st.markdown(f"**{t('prob_table_title')}**")
-        prob_df = lg[["team", "p_pennant", "p_cs", "p_last",
-                      "median_wins", "mean_wins"]].copy()
-        prob_df.columns = [
-            t("team_label"), t("p_pennant"), t("p_cs"), t("p_last"),
-            t("median_wins"), t("mean_wins"),
-        ]
-        # Format percentages
-        for col in [t("p_pennant"), t("p_cs"), t("p_last")]:
-            prob_df[col] = prob_df[col].apply(lambda x: f"{x * 100:.1f}%")
-        for col in [t("median_wins"), t("mean_wins")]:
-            prob_df[col] = prob_df[col].apply(lambda x: f"{x:.1f}")
-        # チーム名を言語に合わせる
-        prob_df[t("team_label")] = lg["team"].apply(team_disp)
-        prob_df = prob_df.reset_index(drop=True)
-        prob_df.index = prob_df.index + 1
+        prob_df = sim_prob_table(lg)
         st.dataframe(prob_df, use_container_width=True)
 
         # ファンチャート（勝数CIの可視化）
