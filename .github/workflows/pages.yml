@@ -1,0 +1,83 @@
+name: Pages
+
+# The public site (GitHub Pages, https://yasumorishima.github.io/npb-prediction/):
+# site/ (HTML/JS, Plotly) + site/data.json built by site_build/build.py from the
+# Streamlit app's own functions over this checkout's data/projections files.
+# The build only reads files; a missing or empty input fails the run (no empty site).
+#
+# Pushes made by other workflows with GITHUB_TOKEN (annual_update / fetch_games
+# commit data/) do not start push workflows, so those runs trigger this one via
+# workflow_run. The monthly schedule follows the app's date rule
+# (config.displayed_years: the season shown changes on 11/1 and after the 3/1 update).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "site_build/**"
+      - "streamlit_app.py"
+      - "translations.py"
+      - "config.py"
+      - "roster_current.py"
+      - "data/projections/**"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Annual NPB Update", "Fetch NPB Game Scores (Park Factors)"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+    inputs:
+      memo:
+        description: 'この実行の意図'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r site_build/requirements.txt
+      - name: Equality tests (site data = the app's functions)
+        run: python -m pytest -q tests/test_site_data.py
+      - name: Build
+        run: |
+          mkdir -p _site
+          python -m site_build.build --out _site/data.json
+          cp -r site/. _site/
+          touch _site/.nojekyll
+          git status --porcelain data/ | tee /tmp/data_changes
+          test ! -s /tmp/data_changes   # the build must not touch data/
+          ls -la _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - id: dep
+        uses: actions/deploy-pages@v4

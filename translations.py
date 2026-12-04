@@ -398,6 +398,13 @@ TEXTS: dict[str, dict[str, str]] = {
             "5. **事後分布サンプリング**: 5,000回のサンプリングで信頼区間を算出"
         ),
         "all_teams": "全チーム",
+        # --- added 2026-12-04 (were hard-coded Japanese in streamlit_app.py) ---
+        "col_note": "注",
+        "dy_note_1": "⚠️直近1年のみ",
+        "dy_note_2": "📊直近2年のみ",
+        "vs_actual": "vs 実際",
+        "year_fmt": "{year}年",
+        "n_players": "{n}名",
     },
 
     "en": {
@@ -797,6 +804,13 @@ TEXTS: dict[str, dict[str, str]] = {
             "5. **Posterior sampling**: 5,000 draws for credible intervals"
         ),
         "all_teams": "All Teams",
+        # --- added 2026-12-04 (were hard-coded Japanese in streamlit_app.py) ---
+        "col_note": "Note",
+        "dy_note_1": "⚠️last 1yr only",
+        "dy_note_2": "📊last 2yrs only",
+        "vs_actual": "vs actual",
+        "year_fmt": "{year}",
+        "n_players": "{n} players",
     },
 }
 
