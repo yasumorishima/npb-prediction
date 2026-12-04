@@ -12,7 +12,7 @@
 
 ![2026 年：開幕前の予想と実際の勝数](docs/images/team_wins_2026.png)
 
-*図は `docs/make_readme_figs.py` が採点結果 `research/team_2026/score2026.json`（開幕前に凍結した `data/projections/team_sim_2026.csv` と最終成績）から描画（数値の手入力なし）。GIF は `docs/app_gif.js` で公開中のダッシュボードを撮影。出典：baseball-data.com（プロ野球データFreak）、npb.jp（日本野球機構）。*
+*図は `docs/make_readme_figs.py` が採点結果 `research/team_2026/score2026.json`（開幕前に凍結した `data/projections/team_sim_2026.csv` と最終成績）から描画（数値の手入力なし）。GIF は `docs/app_gif.js` で公開中のダッシュボード（GitHub Pages）を撮影。出典：baseball-data.com（プロ野球データFreak）、npb.jp（日本野球機構）。*
 
 ```mermaid
 flowchart LR

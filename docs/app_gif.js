@@ -17,7 +17,7 @@ const base = (process.argv[3] || 'https://yasumorishima.github.io/npb-prediction
   await show('#top');
   await p.screenshot({ path: `${dir}/app_0.png` });
   await show('#sim');
-  await p.getByText(/勝数分布（ファンチャート）/).first().evaluate(e => e.scrollIntoView({ block: 'start' }));
+  await p.getByText(/勝数分布（ファンチャート）/).first().evaluate(e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -110); });
   await p.waitForTimeout(800);
   await p.screenshot({ path: `${dir}/app_1.png` });
   await show('#hitter');
