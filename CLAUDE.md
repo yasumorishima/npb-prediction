@@ -94,3 +94,9 @@ Lessons taken from Anthropic, "Building strong safety evaluations" (2026-11-13),
 
 ## Credits (keep in README and in every output file)
 baseball-data.com（プロ野球データFreak）and npb.jp（日本野球機構）.
+
+## 一時ファイルの置き方（2026-12-20）
+
+- 一時ファイル（確認用スクリプト・画面写真・ログ・PR の本文の下書き）はリポジトリに置かず、セッションの一時フォルダ（クラウドは scratchpad、ローカルは決めた作業用フォルダ）に置く。
+- 一時フォルダの直下にはファイルを置かない。`tasks/<作業名>/` を作り、その中だけに置く。何度も使う道具は `bin/`、終わった作業は `archive/` に移す。
+- 一時フォルダの `README.md` にこの決まりを書いておき、作業の前に読む。
