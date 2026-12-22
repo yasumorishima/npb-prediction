@@ -1,0 +1,44 @@
+// Drives every control of the site in Chromium (not run by CI). NODE_PATH=$(npm root -g) node tests/site_browser_check.js [url]
+const { chromium } = require('playwright'); const U = process.argv[2] || 'https://yasumorishima.github.io/npb-prediction/';
+let bad = 0, n = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('NG', m); } };
+(async () => {
+  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 1280, height: 800 } }), p = await c.newPage();
+  p.on('console', m => { if (m.type() === 'error') { bad++; console.log('console', m.text()); } }); p.on('pageerror', e => { bad++; console.log('ERR', e.message); });
+  const T = s => p.locator(s).first().innerText(), N = s => p.locator(s).count(), open = async h => { await p.goto(U + h); await p.reload(); await p.waitForSelector('h1'); };
+  // the answer is on the first screen
+  await p.goto(U); await p.waitForSelector('.ans');
+  ok(await p.evaluate(() => document.querySelector('.three').getBoundingClientRect().bottom < innerHeight / 2 + 20), 'first screen');
+  const m = await T('main'); for (const s of ['両リーグとも当たりました', '平均 5.8勝の外れ', '上回れませんでした', '12球団のうち 6球団', '幅が狭すぎました', '最下位は両リーグとも外れました']) ok(m.includes(s), s);
+  ok(await N('.rg-r.out') === 6 && await N('.rg-r:not(.ax)') === 12, 'chart'); ok((await T('.go')).includes('オリックス'), 'largest miss');
+  ok(await p.evaluate(() => [...document.querySelectorAll('.rg-r:not(.ax)')].every(r => { const t = r.querySelector('.rg-t').getBoundingClientRect(), a = r.querySelector('.act').getBoundingClientRect(), l = r.querySelector('.b80').getBoundingClientRect(), x = a.left + a.width / 2; return x > t.left && x < t.right && r.classList.contains('out') === (x < l.left || x > l.right); })), 'dot outside the band = marked');
+  // every team page
+  await p.click('.rg-l a >> nth=0'); await p.waitForSelector('.pb'); ok((await T('h1')) === '阪神' && await p.evaluate(() => scrollY === 0), 'team link');
+  for (let i = 0; i < 12; i++) { await p.click(`.chips .b >> nth=${i}`); await p.waitForFunction(i => document.querySelectorAll('.chips .b')[i]?.classList.contains('on'), i); const t = await T('main'); ok(!/NaN|undefined|null/.test(t) && t.includes('2026年は') && await N('.chips .on') === 1 && await N('table.t') === 3, 'team ' + i); }
+  ok((await T('.lead')).includes('79勝で2位') && (await T('.lead')).includes('範囲の中でした'), 'seibu'); await p.click('details summary'); ok(await p.locator('details').first().evaluate(d => d.open), 'table opens');
+  await p.goBack(); await p.waitForFunction(() => document.querySelector('h1').textContent === 'オリックス', null, { timeout: 3000 }).catch(() => {}); ok((await T('h1')) === 'オリックス', 'back'); await p.click('table.t tbody a >> nth=-1'); await p.waitForSelector('.det'); ok(p.url().includes('?p='), 'player link');
+  // players
+  await open('#players'); ok(await N('.row') === 30 && (await T('.row b')) === '近藤 健介', 'batters'); await p.click('#more'); ok(await N('.row') === 80, 'more');
+  await p.selectOption('#fs', 'HR'); const hr = (await p.locator('.row strong').allInnerTexts()).map(Number); ok(hr.every((v, i) => !i || v <= hr[i - 1]) && p.url().includes('sort=HR'), 'sort');
+  await p.selectOption('#ft', '中日'); ok((await p.locator('.row small').allInnerTexts()).every(t => t === '中日') && (await p.getAttribute('#seg a >> nth=1', 'href')).includes('team='), 'team filter'); await p.reload(); await p.waitForSelector('.row'); ok((await p.inputValue('#fs')) === 'HR' && (await p.inputValue('#ft')) === '中日', 'address');
+  await p.click('.row button'); ok(await N('.det') === 1 && (await T('.det')).includes('番目です') && await p.evaluate(() => document.activeElement.getAttribute('aria-expanded') === 'true'), 'open'); await p.click('.row.on button'); ok(await N('.det') === 0, 'close');
+  await open('#players/bat'); await p.fill('#q', '佐藤 輝'); ok(await N('.row') === 1 && await p.evaluate(() => document.activeElement.id === 'q'), 'search'); await p.fill('#q', 'ｚｚ'); ok((await T('#list')).includes('当てはまる選手がいません'), 'no hit'); await p.fill('#q', '<b>'); ok(await N('#list b') === 0, 'escaped'); await p.fill('#q', ''); ok(await N('.row') === 30, 'cleared');
+  for (const [s, k] of [['pit', 'p'], ['rel', 'p']]) { await open('#players/' + s); const e = (await p.locator('.row strong').allInnerTexts()).map(Number); ok(e.length >= 30 && e.every((v, i) => !i || v >= e[i - 1]), 'ERA low first ' + s); }
+  const all = await p.evaluate(async () => { const d = await (await fetch('data.json')).json(); return [...d.h.map(r => ['bat', r]), ...d.p.map(r => ['rel', r])].filter((_, i) => i % 13 === 0).map(([s, r]) => [s, `${r.fz}.${r.team}`]); });
+  const odd = []; for (const [s, id] of all) { await p.evaluate(h => { location.hash = h; }, `#players/${s}?p=${encodeURIComponent(id)}`); await p.waitForFunction(q => decodeURIComponent(location.hash).endsWith(q) && document.querySelector('.row.on button')?.dataset.p === q, id, { timeout: 3000 }).catch(() => odd.push(id)); if (/NaN|undefined|null/.test(await T('main'))) odd.push(id); } ok(!odd.length && all.length > 40, 'details ' + odd);
+  await p.goto(U + '#players/new'); await p.waitForSelector('.cards'); ok(await N('.cards .card') === await p.evaluate(async () => (await (await fetch('data.json')).json()).first.length), 'first year'); await p.selectOption('#ft', '巨人'); ok((await N('.cards .card')) < 10, 'first year filter');
+  // past seasons
+  await open('#past'); for (let i = 0; i < 12; i++) { await p.click(`.chips .b >> nth=${i}`); await p.waitForFunction(i => document.querySelectorAll('.chips .b')[i]?.classList.contains('on'), i); const t = await T('main'); ok(!/NaN|undefined|null/.test(t) && await N('.rg-r:not(.ax)') === 12 && (i < 3) === t.includes('予測がありません'), 'past ' + i); }
+  await p.click('.bars a >> nth=-1'); await p.waitForURL('**/#past/2018'); await p.waitForFunction(() => document.querySelector('.lead').textContent.startsWith('2018'), null, { timeout: 3000 }).catch(() => {}); ok((await T('.lead')).startsWith('2018年'), 'bar link'); await open('#how'); ok(await N('.gl dt') === 8, 'how');
+  // old addresses, bad addresses
+  for (const [h, t] of [['#standings', '当たったか'], ['#sim', '当たったか'], ['#hrank?sort=OPS&n=20', '選手'], ['#foreign', '選手'], ['#wpct?team=%E8%A5%BF%E6%AD%A6&year=2018', '西武'], ['#top?team=%E8%A5%BF%E6%AD%A6', '西武'], ['#hitter?q=%E7%89%A7', '選手'], ['#zzz', '当たったか'], ['#team/xx', '球団'], ['#past/1900', '過去'], ['#players/zz?p=%E0%A4%A', '選手'], ['#result/1999', '当たったか']]) { await open(h); ok((await T('h1')).includes(t), h); }
+  // English has no Japanese left except names and links that say so
+  await p.click('.lang [data-lang=en]'); for (const h of ['#result', '#team/阪神', '#past/2024', '#past/2016', '#how']) { await open(h); await p.evaluate(() => document.querySelectorAll('table.t a, details p').forEach(e => e.remove())); const j = (await T('main')).match(/[ぁ-んァ-ヶ一-龠]+/); ok(!j, 'jp in en ' + h + j); } await p.click('.lang [data-lang=ja]');
+  // before a season has a result (from 1 March), and a failed load
+  const f = await c.newPage(); await f.route('**/data.json', async r => { const x = await r.fetch(), d = await x.json(); d.year = 2027; await r.fulfill({ response: x, json: d }); }); await f.goto(U); await f.waitForSelector('h1'); const ft = await f.locator('main').innerText(); ok(ft.includes('2027年 12球団の勝ち数の予測') && await f.locator('.rg-t .act').count() === 0 && (await f.locator('nav a').first().innerText()) === '2027年の予測', 'forecast only'); await f.click('main a >> nth=0'); await f.waitForSelector('.ans'); ok((await f.locator('h1').innerText()).startsWith('2026年'), 'last season');
+  await f.goto(U + '#team/阪神'); await f.waitForSelector('.pb'); ok((await f.locator('.lead').innerText()).includes('2027年の予測は') && await f.locator('.pb .yes').count() === 0, 'team before the season');
+  const g = await c.newPage(); let fail = true; await g.route('**/data.json', r => (fail ? r.fulfill({ status: 500, body: '' }) : r.continue())); await g.goto(U); await g.waitForSelector('#retry'); fail = false; await g.click('#retry'); await g.waitForSelector('.ans'); ok(true, 'retry');
+  // phone
+  const q = await (await b.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })).newPage();
+  for (const h of ['#result', '#team/ソフトバンク', '#players/bat', '#players/new', '#past/2024', '#how']) { await q.goto(U + h); await q.reload(); await q.waitForSelector('h1'); await q.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width ' + h); ok(await q.evaluate(() => document.querySelector('nav').offsetHeight < 50), 'menu on one line ' + h); }
+  console.log(n, 'checks,', bad, 'bad'); await b.close();
+})().catch(e => { console.log('STOP', e.message.slice(0, 500)); process.exit(1); });

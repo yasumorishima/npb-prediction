@@ -1,500 +1,215 @@
-/* NPB成績予測 — static site (GitHub Pages).
- * Every number is computed ahead of time by site_build/build.py from the
- * Streamlit app's own functions (streamlit_app.py; tests/test_site_data.py)
- * and only looked up here. Data: data.json. */
+/* NPB forecasts and results — static site (GitHub Pages).
+ * Data: data.json, written by site_build/build.py from the published forecasts and the registered scoring.
+ * Address: #result[/<year>], #team/<team>, #players/<bat|pit|rel|new>?team=&q=&sort=&p=, #past/<year>, #how. */
 "use strict";
+const L = NPBLogic;
+let D = null, LANG = "ja", SHOWN = 30;
+try { if (localStorage.getItem("npb_lang") === "en") LANG = "en"; } catch (e) { /* storage blocked */ }
+const X = () => TXT[LANG], $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pct = p => (p > 0 && p < 0.01 ? (LANG === "ja" ? "1%未満" : "under 1%") : `${Math.round(100 * p)}%`);
+const f0 = n => String(Math.round(n)), f1 = n => n.toFixed(1), sg = (n, d = 1) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toFixed(d);
+const tn = t => (LANG === "en" ? D.teams.en[t] || t : t);
+const link = (h, t, c) => `<a href="${esc(h)}"${c ? ` class="${c}"` : ""}>${esc(t)}</a>`;
+const tlink = t => link(`#team/${encodeURIComponent(t)}`, tn(t));
+const resYear = () => (D.results[D.year] ? D.year : null);
 
-let D = null;
-let LANG = "ja";
-try { const s = localStorage.getItem("npb_lang"); if (s === "ja" || s === "en") LANG = s; } catch (e) { /* no storage */ }
+// ---------- charts (HTML) ----------
+/* One line per row: range, forecast, result on a common axis. rows: {html, r80, r95, med, act, note, cls} */
+function ranges(rows, dom, label) {
+  const [a, b] = dom, x = v => `${(100 * (v - a) / (b - a)).toFixed(2)}%`, w = r => `left:${x(r[0])};width:${(100 * (r[1] - r[0]) / (b - a)).toFixed(2)}%`;
+  const ticks = []; for (let t = Math.ceil(a / 10) * 10; t < b; t += 10) ticks.push(t);
+  const grid = ticks.map(t => `<i class="g" style="left:${x(t)}"></i>`).join("");
+  return `<div class="rg" role="list">${rows.map(r => `<div class="rg-r ${r.cls || ""}" role="listitem"><div class="rg-l">${r.html}</div>
+    <div class="rg-t" aria-hidden="true">${grid}${r.r95 ? `<i class="b95" style="${w(r.r95)}"></i><i class="b80" style="${w(r.r80)}"></i>` : ""}${r.med != null && r.act != null ? `<i class="ln" style="${w([Math.min(r.med, r.act), Math.max(r.med, r.act)])}"></i>` : ""}${r.med != null ? `<i class="med" style="left:${x(r.med)}"></i>` : ""}${r.act != null ? `<i class="act" style="left:${x(r.act)}"></i>` : ""}</div>
+    <div class="rg-v">${r.note}</div></div>`).join("")}<div class="rg-r ax" aria-hidden="true"><div></div><div class="rg-t">${ticks.map(t => `<span style="left:${x(t)}">${t}</span>`).join("")}</div><div class="rg-v">${esc(label || "")}</div></div></div>`;
+}
+const domain = v => [Math.floor((Math.min(...v) - 2) / 5) * 5, Math.ceil((Math.max(...v) + 2) / 5) * 5];
+const key = (act, med, band) => `<p class="key small">${act ? `<span><i class="k act"></i>${esc(X().key_act)}</span>` : ""}<span><i class="k med"></i>${esc(med)}</span>${band ? `<span><i class="k b80"></i>${esc(X().key_80)}</span><span><i class="k b95"></i>${esc(X().key_95)}</span>` : ""}</p>`;
+function bars(rows, fmt) {
+  const m = Math.max(...rows.map(r => r.v));
+  return `<div class="bars">${rows.map(r => `<div class="${r.on ? "on" : ""}"><span>${r.html}</span><i><b style="width:${(100 * r.v / m).toFixed(1)}%"></b></i><strong>${esc(fmt(r.v))}</strong></div>`).join("")}</div>`;
+}
+/* The regulars of a group as dots; the player on top. Good is always to the right. */
+function strip(pool, r, kind) {
+  const v = pool.map(p => p.v.main[0]), low = kind === "p", me = r.main, ci = r.ci ? [r.ci[1], r.ci[2]] : [me, me];
+  let a = Math.min(...v, me, ci[0]), b = Math.max(...v, me, ci[1]); const pad = (b - a) * 0.03; a -= pad; b += pad;
+  const x = n => (100 * (low ? b - n : n - a) / (b - a)), f = n => (low ? n.toFixed(2) : num3(n));
+  const ends = low ? [b - pad, a + pad] : [a + pad, b - pad];
+  return `<div class="strip" aria-hidden="true">${r.ci ? `<i class="b80" style="left:${Math.min(x(ci[0]), x(ci[1])).toFixed(2)}%;width:${Math.abs(x(ci[1]) - x(ci[0])).toFixed(2)}%"></i>` : ""}${v.map(n => `<i class="d" style="left:${x(n).toFixed(2)}%"></i>`).join("")}<i class="act" style="left:${x(me).toFixed(2)}%"></i></div>
+    <div class="ends small muted"><span>${f(ends[0])}</span><span>${f(ends[1])}</span></div>`;
+}
 
-const PAGES = ["page_top", "page_standings", "page_team_sim", "page_hitter_rank", "page_pitcher_rank",
-  "page_team_wpct", "page_hitter", "page_pitcher", "page_foreign"];
-const ROUTE = { page_top: "top", page_standings: "standings", page_team_sim: "sim", page_hitter_rank: "hrank",
-  page_pitcher_rank: "prank", page_team_wpct: "wpct", page_hitter: "hitter", page_pitcher: "pitcher", page_foreign: "foreign" };
-const MEDALS = ["🥇", "🥈", "🥉"];
-const RANK_MEDAL = { 1: "👑", 2: "🥈", 3: "🥉" };
-const RANK_BORDER = { 1: "#ffd700", 2: "#c0c0c0", 3: "#cd7f32" };
-const PLOT_CFG = { staticPlot: true, responsive: true, displayModeBar: false };
-
-// ---------- helpers ----------
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-function t(k) { const v = D.i18n.t[LANG][k]; return v == null ? (D.i18n.t.ja[k] == null ? k : D.i18n.t.ja[k]) : v; }
-/** Text as HTML: Markdown strings were rendered at build time (same as st.markdown). */
-function h(k) { const v = D.i18n.h[LANG][k]; return v != null ? v : esc(t(k)); }
-function fmt(s, o) { return String(s).replace(/\{(\w+)\}/g, (m, k) => (k in o ? o[k] : m)); }
-function teamDisp(tm) { return LANG === "en" ? (D.i18n.team_en[tm] || tm) : tm; }
-function glow(tm) { return D.teams.glow[tm] || "#00e5ff"; }
-function rgba(hex, a) {
-  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r},${g},${b},${a})`;
-}
-function fuzzy(s) {
-  let o = String(s).replace(/ /g, "").replace(/　/g, "");
-  const [from, to] = D.variant;
-  let r = "";
-  for (const c of o) { const i = from.indexOf(c); r += i >= 0 ? to[i] : c; }
-  return r;
-}
-function el(html) { const d = document.createElement("div"); d.innerHTML = html; return d; }
-function warn(html) { return `<div class="box warn">${html}</div>`; }
-function info(html) { return `<div class="box info">${html}</div>`; }
-function err(html) { return `<div class="box err">${html}</div>`; }
-function cap(html) { return `<div class="caption">${html}</div>`; }
-function det(summary, body, open) { return `<details${open ? " open" : ""}><summary>${summary}</summary><div>${body}</div></details>`; }
-function table(tb, leftCols) {
-  if (!tb) return "";
-  const left = new Set(leftCols || [0]);
-  let s = '<div class="tablewrap"><table class="dt"><thead><tr><th></th>';
-  tb.cols.forEach((c, i) => { s += `<th class="${left.has(i) ? "l" : ""}">${esc(c)}</th>`; });
-  s += "</tr></thead><tbody>";
-  tb.rows.forEach((r, j) => {
-    s += `<tr><td class="muted">${j + 1}</td>`;
-    r.forEach((v, i) => { s += `<td class="${left.has(i) ? "l" : ""}">${esc(v)}</td>`; });
-    s += "</tr>";
-  });
-  return s + "</tbody></table></div>";
-}
-/** st.metric: value + coloured delta (inverse = lower is better). */
-function metric(label, value, delta, inverse, desc) {
-  let cls = "flat", arrow = "";
-  const d = String(delta || "");
-  // like st.metric: a delta starting with "-" points down, anything else up
-  const sign = d.trim().startsWith("-") ? -1 : 1;
-  if (delta != null && delta !== "") {
-    arrow = sign < 0 ? "↓ " : "↑ ";
-    cls = (inverse ? sign < 0 : sign > 0) ? "up" : "down";
-  }
-  return `<div class="metric"><div class="ml">${esc(label)}</div><div class="mv">${esc(value)}</div>` +
-    (delta != null && delta !== "" ? `<div class="md ${cls}">${arrow}${esc(d)}</div>` : "") +
-    (desc ? `<div class="desc">${desc}</div>` : "") + "</div>";
-}
-function plot(div, traces, layout) {
-  if (!window.Plotly) { div.textContent = "(chart library not loaded)"; return; }
-  const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#e0e0e0" } };
-  Plotly.newPlot(div, traces, Object.assign(base, layout), PLOT_CFG);
-}
-function chartDiv(host) { const d = document.createElement("div"); d.className = "chart"; host.appendChild(d); return d; }
-
-// ---------- cards (render_hitter_card / render_pitcher_card) ----------
-function badge(dy) {
-  if (dy === 1) return `<span style="color:#ff9944;font-size:10px;background:#2a1500;padding:1px 5px;border-radius:3px;margin-left:5px;">${esc(fmt(t("data_years_badge"), { n: 1 }))}</span>`;
-  if (dy === 2) return `<span style="color:#ffcc44;font-size:10px;background:#2a2000;padding:1px 5px;border-radius:3px;margin-left:5px;">${esc(fmt(t("data_years_badge"), { n: 2 }))}</span>`;
-  return "";
-}
-function card(r) {
-  const g = glow(r.team);
-  let bars = "";
-  for (const b of r.bars) {
-    const [lja, len, pct, avg, disp, color] = b;
-    bars += `<div style="display:flex;align-items:center;margin:4px 0;gap:8px;">
-      <span style="width:60px;font-size:13px;color:#aaa;">${esc(LANG === "en" ? len : lja)}</span>
-      <div style="flex:1;height:16px;background:#1a1a2e;border-radius:8px;overflow:hidden;position:relative;">
-        <div style="width:${pct}%;height:100%;background:linear-gradient(90deg,${color},${color}88);border-radius:8px;"></div>
-        ${avg == null ? "" : `<div style="position:absolute;left:${avg}%;top:0;width:2px;height:100%;background:#fff;opacity:0.5;"></div>`}
-      </div>
-      <span style="width:50px;text-align:right;font-size:13px;font-weight:bold;color:#e0e0e0;">${esc(disp)}</span>
-    </div>`;
-  }
-  return `<div style="background:linear-gradient(135deg,#0d0d24,#1a1a3a);border:1px solid ${g}44;border-radius:12px;padding:16px;margin:8px 0;box-shadow:0 0 15px ${g}22;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
-      <div><span style="color:#e0e0e0;font-size:18px;font-weight:bold;">${esc(r.p)}</span>${badge(r.dy)}</div>
-      <span style="color:${g};font-size:12px;border:1px solid ${g}66;padding:2px 8px;border-radius:4px;white-space:nowrap;">${esc(teamDisp(r.team))}</span>
-    </div>${bars}
-    <div style="text-align:right;margin-top:4px;"><span style="color:#888;font-size:10px;">▏${esc(t("avg_legend"))}</span></div>
-  </div>`;
-}
-function radarChart(host, r, kind) {
-  const fr = D.radar[kind];
-  const theta = fr["theta_" + LANG];
-  const color = glow(r.team);
-  plot(chartDiv(host), [
-    { type: "scatterpolar", r: fr.avg.concat([fr.avg[0]]), theta: theta.concat([theta[0]]), fill: "none",
-      line: { color: "#ffffff", width: 1, dash: "dash" }, name: fr["avg_name_" + LANG] },
-    { type: "scatterpolar", r: r.radar.concat([r.radar[0]]), theta: theta.concat([theta[0]]), fill: "toself",
-      fillcolor: rgba(color, 0.15), line: { color: color, width: 2 }, name: r.p },
-  ], {
-    polar: { bgcolor: "#0d0d24", radialaxis: { visible: true, range: [0, 100], showticklabels: false, gridcolor: "#333" },
-      angularaxis: { gridcolor: "#333", linecolor: "#444" } },
-    showlegend: true, legend: { orientation: "h", y: -0.05, font: { size: 10, color: "#aaa" } },
-    height: 320, margin: { l: 30, r: 30, t: 30, b: 40 }, title: { text: r.p, font: { size: 14, color: "#e0e0e0" } },
+// ---------- the season ----------
+function teamRows(teams, res) {
+  return teams.map(t => {
+    const out = res && !L.within(t.W, t.r80), hi = res && t.W > t.r80[1];
+    return { html: `${res ? `<b class="rk">${t.rank}</b>` : ""}${tlink(t.team)}`, r80: t.r80, r95: t.r95, med: t.med, act: res ? t.W : null, cls: out ? "out" : "",
+      note: res ? `<b>${esc(X().wins(t.W))}</b> <span class="${out ? "hot" : "muted"}">${esc(sg(t.W - t.med))}${out ? `<small>${esc(hi ? X().out_hi : X().out_lo)}</small>` : ""}</span>` : `<b>${esc(X().wins(f0(t.med)))}</b> <span class="muted">${f0(t.r80[0])}–${f0(t.r80[1])}</span>` };
   });
 }
-/** _render_ci_bar: ci = [lo95, lo80, hi80, hi95]. */
-function ciBar(host, central, ci, label, color, invert) {
-  const [lo95, lo80, hi80, hi95] = ci;
-  const f3 = x => x.toFixed(3);
-  plot(chartDiv(host), [
-    { type: "bar", y: [label], x: [hi95 - lo95], base: [lo95], orientation: "h", name: t("ci_95"), marker: { color: color + "33" },
-      hovertemplate: `95% CI: ${f3(lo95)} – ${f3(hi95)}<extra></extra>` },
-    { type: "bar", y: [label], x: [hi80 - lo80], base: [lo80], orientation: "h", name: t("ci_80"), marker: { color: color + "88" },
-      hovertemplate: `80% CI: ${f3(lo80)} – ${f3(hi80)}<extra></extra>` },
-    { type: "scatter", x: [central], y: [label], mode: "markers", marker: { size: 14, color: color, symbol: "diamond" },
-      name: `${label} = ${f3(central)}` },
-  ], {
-    height: 120, barmode: "overlay", font: { color: "#e0e0e0", size: 12 },
-    xaxis: { gridcolor: "#333", title: { text: label }, autorange: invert ? "reversed" : true },
-    yaxis: { visible: false }, legend: { orientation: "h", y: 1.15, font: { size: 11, color: "#aaa" } },
-    margin: { l: 10, r: 10, t: 30, b: 30 },
-  });
+function leagues(teams, res) {
+  const dom = domain(teams.flatMap(t => [...t.r95, res ? t.W : t.med]));
+  return `<div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(X().lg[l])}</h3>${ranges(teamRows(teams.filter(t => t.lg === l), res), dom)}</div>`).join("")}</div>`;
 }
-
-// ---------- pages ----------
-function pageTop(host, q) {
-  host.innerHTML = `<div style="text-align:center;padding:10px 0;"><h2 style="color:#00e5ff;margin:0;">${esc(t("top_title"))}</h2>
-    <p style="color:#888;font-size:14px;margin:4px 0;">${esc(t("top_subtitle"))}</p></div>` +
-    warn(h("top_warning")) +
-    det(esc(t("glossary")), `<p><strong>${esc(t("top_glossary_batters"))}</strong></p><ul class="plain">` +
-      ["glossary_ops", "glossary_woba", "glossary_wrcplus"].map(k => `<li>${h(k)}</li>`).join("") +
-      `</ul><p><strong>${esc(t("top_glossary_pitchers"))}</strong></p><ul class="plain">` +
-      ["glossary_era", "glossary_whip", "fip_value_desc", "k_pct_desc", "bb_pct_desc", "k_bb_pct_desc", "k9_desc", "bb9_desc", "hr9_desc"]
-        .map(k => `<li>${h(k)}</li>`).join("") + "</ul>");
-  const sel = q.team && D.teams.order.includes(q.team) ? q.team : null;
-  const btn = (tm) => `<a class="btn ${sel === tm ? "on" : ""}" href="#top?team=${encodeURIComponent(tm)}" style="text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;">${esc(teamDisp(tm))}</a>`;
-  host.appendChild(el(`<div style="margin:8px 0;"><a class="btn ${sel ? "" : "on"}" href="#top" style="text-decoration:none;display:inline-flex;align-items:center;">${esc(t("btn_all_top3"))}</a></div>
-    <div class="lglabel">${esc(t("central_league"))}</div><div class="teamgrid">${D.teams.central.map(btn).join("")}</div>
-    <div class="lglabel">${esc(t("pacific_league"))}</div><div class="teamgrid">${D.teams.pacific.map(btn).join("")}</div>`));
-
-  if (sel) {
-    const e = D.top.team[sel];
-    const td = teamDisp(sel);
-    let s = `<h3>${esc(fmt(t("team_batters_title"), { team: td }))}</h3>` + cap(h("batter_pred_caption"));
-    const ht = e["h_" + LANG];
-    s += ht ? table(ht) + (e.h_legend ? cap(h("data_years_legend")) : "") + det(esc(t("how_to_read")), h("batter_stats_help"))
-      : info(esc(fmt(t("no_data_pa"), { team: td })));
-    s += `<h3>${esc(fmt(t("team_pitchers_title"), { team: td }))}</h3>` + cap(h("pitcher_pred_caption"));
-    const pt = e["p_" + LANG];
-    s += pt ? table(pt) + (e.p_legend ? cap(h("data_years_legend")) : "") + det(esc(t("how_to_read")), h("pitcher_stats_help"))
-      : info(esc(fmt(t("no_data_ip"), { team: td })));
-    if (e.missing.length) {
-      const items = e.missing.map(m => `<li><strong>${esc(m.name)}</strong> — ${esc(t(m.kind === "foreign" ? "foreign_player" : "rookie_no_data"))}（${esc(t("wraa_zero_note"))}）</li>`).join("");
-      s += det(esc(fmt(t("missing_expander_team"), { team: td, n: e.missing.length })), cap(h("missing_caption_team")) + `<ul class="plain">${items}</ul>`);
-    }
-    host.appendChild(el(s));
+function pageResult(h, arg) {
+  const x = X(), y = D.results[arg] ? +arg : D.year, res = D.results[y];
+  if (!res) {
+    const prev = Object.keys(D.results).sort().pop();
+    h.innerHTML = `<h1>${esc(x.f_h(y))}</h1><p class="lead">${esc(x.f_lead)}</p>${prev ? `<p>${link(`#result/${prev}`, x.f_prev(prev))}</p>` : ""}
+      <section><h2>${esc(x.chart_f)}</h2>${key(false, x.key_med, true)}${leagues(D.forecast, false)}<p class="muted small">${esc(x.chart_nf)}</p></section>`;
     return;
   }
-  const section = (titleKey, capKey, idxs, list, kind) => {
-    host.appendChild(el(`<h3>${esc(t(titleKey))}</h3>` + cap(h(capKey))));
-    idxs.forEach((i, n) => {
-      const r = list[i];
-      host.appendChild(el(`<div class="medal">${MEDALS[n]}</div>` + card(r)));
-      radarChart(host, r, kind);
-    });
-  };
-  section("top3_batters", "top3_batters_caption", D.top.h3, D.hitters, "h");
-  section("top3_pitchers", "top3_pitchers_caption", D.top.p3, D.pitchers, "p");
-  section("top3_relievers", "top3_relievers_caption", D.top.r3, D.pitchers, "p");
+  const v = L.verdict(res), m = res.mae, two = f1(m.model), champ = L.LGS.map(l => { const c = v.lg[l]; return c.champ.team === c.fav.team ? x.c1_t(tn(c.champ.team), pct(c.champ.p1)) : x.c1_miss(tn(c.champ.team), pct(c.champ.p1), tn(c.fav.team)); });
+  const why = v.beats.length === 3 ? x.c2_none : !v.beats.includes("pyth") ? x.c2_pyth(f1(m.pyth)) : x.c2_other;
+  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${esc(x.r_lead(y))}</p>
+    <div class="three">
+      <div class="card ans"><h2>${esc(x.c1_h)}</h2><p class="big">${esc(x.c1[v.champHits])}</p><ul>${champ.map(c => `<li>${esc(c)}</li>`).join("")}</ul>${Math.max(...L.LGS.map(l => v.lg[l].fav.p1)) < 0.5 ? `<p class="ink2 small">${esc(x.c1_low)}</p>` : ""}</div>
+      <div class="card ans"><h2>${esc(x.c2_h)}</h2><p class="big">${esc(x.c2(two))}</p><p>${esc(why)}</p></div>
+      <div class="card ans"><h2>${esc(x.c3_h)}</h2><p class="big">${esc(x.c3(res.k80))}</p><p>${esc(L.tooNarrow(res.k80) ? x.c3_narrow : x.c3_ok)}</p></div>
+    </div>
+    <section><h2>${esc(x.chart_h)}</h2>${key(true, x.key_med, true)}${leagues(res.teams, true)}<p class="muted small">${esc(x.chart_n)}</p></section>
+    <section><h2>${esc(x.miss_h)}</h2><div class="three">${v.miss.slice(0, 3).map(s => `<a class="card go" href="#team/${encodeURIComponent(s.team)}"><b>${esc(tn(s.team))}</b><span class="big">${esc(x.diff(sg(s.d)))}</span><span class="ink2">${esc(s.d > 0 ? x.miss_up : x.miss_dn)}<br>${esc(x.miss_t(f1(s.t.med), s.t.W))}</span></a>`).join("")}</div></section>
+    <div class="two"><section><h2>${esc(x.cmp_h)}</h2><div class="card">${bars(["model", "pyth", "prev", "const"].map(k => ({ html: esc(x.cmp[k]), v: m[k], on: k === "model" })), n => n.toFixed(2))}<p class="muted small">${esc(x.cmp_n)}</p></div></section>
+    <section><h2>${esc(x.last_h)}</h2><div class="card"><p><b>${esc(x.last[v.lastHits])}</b></p>${L.LGS.map(l => { const c = v.lg[l]; return `<p>${esc(x.last_t(x.lg[l], tn(c.worst.team), pct(c.worst.p6), tn(c.last.team), pct(c.last.p6)))}</p>`; }).join("")}</div></section></div>
+    ${y === 2026 ? `<section><h2>${esc(x.pl_h)}</h2><p>${esc(x.pl_t)}</p><p>${link("#players", x.pl_go)}　${link(`${GH}#予測精度ベイズ統合の効果`, x.pl_l)}</p></section>` : ""}
+    <p class="ink2 small rule">${esc(x.reg)} ${link(`${GH}/blob/main/data/backtest/${y}_team_result.md`, x.reg_l)}</p>`;
 }
 
-function searchPage(host, q, kind) {
-  const list = kind === "h" ? D.hitters : D.pitchers;
-  const quick = kind === "h" ? D.quick.h : D.quick.p;
-  const route = kind === "h" ? "hitter" : "pitcher";
-  const name = q.q || "";
-  host.innerHTML = `<h3>${esc(t(kind === "h" ? "hitter_pred_title" : "pitcher_pred_title"))}</h3>
-    <div class="quick">${quick.map(n => `<a class="btn ${n === name ? "on" : ""}" style="text-align:center;text-decoration:none;" href="#${route}?q=${encodeURIComponent(n)}">${esc(n)}</a>`).join("")}</div>
-    <div class="row"><label>${esc(t("search_by_name"))}<input type="text" id="search" value="${esc(name)}" placeholder="${esc(t(kind === "h" ? "search_hint_hitter" : "search_hint_pitcher"))}"></label></div>
-    <div id="results"></div>`;
-  const inp = host.querySelector("#search");
-  inp.addEventListener("change", () => { location.hash = `#${route}?q=${encodeURIComponent(inp.value.trim())}`; });
-  const out = host.querySelector("#results");
-  if (!name) { out.innerHTML = info(esc(t("search_prompt_btn"))); return; }
-  const qf = fuzzy(name.replace(/　/g, " ").trim());
-  const hits = list.filter(r => r.fz.includes(qf));
-  if (!hits.length) { out.innerHTML = warn(esc(fmt(t("no_player_found"), { name: name }))); return; }
-  for (const r of hits) {
-    if (r.dy === 1) out.appendChild(el(warn(esc(t("data_years_note_1")))));
-    else if (r.dy === 2) out.appendChild(el(warn(esc(t("data_years_note_2")))));
-    out.appendChild(el(card(r)));
-    radarChart(out, r, kind);
-    if (kind === "h") hitterDetail(out, r); else pitcherDetail(out, r);
-    out.appendChild(el("<hr>"));
-  }
+// ---------- a team ----------
+function pageTeam(h, arg) {
+  const x = X(), t = D.teams.order.includes(arg) ? arg : null;
+  const chips = L.LGS.map(l => `<div class="chips"><span class="muted small">${esc(x.lg[l])}</span>${D.teams.order.filter(q => D.teams.central.includes(q) === (l === "CL")).map(q => link(`#team/${encodeURIComponent(q)}`, tn(q), q === t ? "b on" : "b")).join("")}</div>`).join("");
+  if (!t) { h.innerHTML = `<h1>${esc(x.t_h)}</h1><p class="lead">${esc(x.t_pick)}</p>${chips}`; return; }
+  const f = D.forecast.find(r => r.team === t), res = D.results[D.year], r = res && res.teams.find(q => q.team === t), r80 = f.r80.map(f0);
+  const n = res && res.teams.filter(q => q.lg === f.lg).length, happened = r && [r.rank === 1, r.rank <= 3, r.rank === n];
+  const past = Object.keys(D.hist).map(y => ({ y: +y, q: D.hist[y].find(s => s.team === t) })).filter(p => p.q);
+  for (const y of Object.keys(D.results)) { const q = D.results[y].teams.find(s => s.team === t); past.push({ y: +y, q: { W: q.W, L: q.L, rank: q.rank, pred: q.med }, real: q }); }
+  past.sort((a, b) => b.y - a.y);
+  const line = past.filter(p => p.q.pred != null), dom = domain(line.flatMap(p => [p.q.W, p.q.pred, ...(p.real ? p.real.r95 : [])]));
+  const mini = (kind, cols, use) => { const rows = L.sorted(D[kind].filter(p => p.team === t), kind, use).slice(0, 8);
+    return `<div class="wide"><table class="t"><thead><tr><th>${esc(x.th.name)}</th>${cols.map(c => `<th>${esc(colName(kind, c))}</th>`).join("")}</tr></thead><tbody>${rows.map(p => `<tr><td>${link(pHref(kind, p), p.p)}</td>${cols.map(c => `<td>${esc(p.v[c] ? p.v[c][1] : "–")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; };
+  const miss = D.missing[t];
+  h.innerHTML = `${chips}<h1>${esc(tn(t))}</h1>
+    <p class="lead">${esc(r ? x.t_res(D.year, f1(f.med), r.W, r.rank) : x.t_for(D.year, f1(f.med), r80[0], r80[1]))}${r ? `${LANG === "en" ? " " : ""}${esc(L.within(r.W, r.r80) ? x.t_in : x.t_out(r80[0], r80[1]))}` : ""}</p>
+    <section><h2>${esc(x.prob_h)}</h2><div class="three">${[f.p1, f.p3, f.p6].map((p, i) => `<div class="card pb"><span>${esc(x.prob[i])}</span><span class="big">${esc(pct(p))}</span><i><b style="width:${(100 * p).toFixed(1)}%"></b></i>${r ? `<span class="${happened[i] ? "yes" : "muted"} small">${esc(happened[i] ? x.yes : x.no)}</span>` : ""}</div>`).join("")}</div></section>
+    <section><h2>${esc(x.t_hist)}</h2><div class="card">${key(true, x.key_med, line.some(p => p.real))}${ranges(line.map(p => ({ html: `<b>${p.y}</b>`, r80: p.real && p.real.r80, r95: p.real && p.real.r95, med: p.q.pred, act: p.q.W, note: `<b>${esc(x.wins(p.q.W))}</b> <span class="muted">${esc(sg(p.q.W - p.q.pred))}</span>` })), dom)}<p class="muted small">${esc(x.t_hist_n)}</p></div>
+    <details><summary>${esc(x.t_table)}</summary><div class="wide"><table class="t"><thead><tr>${["year", "rank", "wl", "pred", "diff", "rs", "ra", "pyth"].map(k => `<th>${esc(x.th[k])}</th>`).join("")}</tr></thead><tbody>${past.map(p => `<tr><td>${p.y}</td><td>${p.q.rank}</td><td>${p.q.W}–${p.q.L}</td><td>${p.q.pred == null ? "–" : f1(p.q.pred)}</td><td>${p.q.pred == null ? "–" : esc(sg(p.q.W - p.q.pred))}</td><td>${p.q.rs == null ? "–" : p.q.rs}</td><td>${p.q.ra == null ? "–" : p.q.ra}</td><td>${p.q.pyth == null ? "–" : f1(p.q.pyth)}</td></tr>`).join("")}</tbody></table></div></details></section>
+    <section><h2>${esc(x.t_bat(D.year))}</h2>${mini("h", ["main", "AVG", "HR", "RBI", "PA"], "PA")}<p>${link(`#players/bat?team=${encodeURIComponent(t)}`, x.t_all)}</p></section>
+    <section><h2>${esc(x.t_pit(D.year))}</h2>${mini("p", ["main", "SO", "WHIP", "IP"], "IP")}<p>${link(`#players/pit?team=${encodeURIComponent(t)}`, `${x.t_all}（${x.seg.pit}）`)}　${link(`#players/rel?team=${encodeURIComponent(t)}`, `${x.t_all}（${x.seg.rel}）`)}</p></section>
+    ${miss.length ? `<details><summary>${esc(x.miss_pl(miss.length))}</summary><p class="ink2 small">${esc(x.miss_pl_n)}</p><p>${miss.map(m => `${esc(m.name)}<span class="muted small">（${esc(x.kind[m.kind === "foreign" ? "foreign" : "rookie"])}）</span>`).join(LANG === "ja" ? "、" : ", ")}</p></details>` : ""}`;
 }
-function bayesBlock(host, r, kind) {
-  const b = r.m.bayes;
-  host.appendChild(el(`<p><strong>${esc(t("bayes_pred_title"))}</strong></p>` +
-    metric(t(kind === "h" ? "bayes_ops_label" : "bayes_era_label"), b.v, `${b.d} vs Marcel ${b.marcel}`, kind === "p")));
-  if (b.ci) ciBar(host, b.c, b.ci, kind === "h" ? "OPS" : "ERA", glow(r.team), kind === "p");
-  let s = "";
-  if (b.method === "bma") s += cap("📊 " + h("bayes_method_bma"));
-  else if (b.method === "marcel") s += cap("📋 " + h("bayes_method_marcel"));
-  host.appendChild(el(s + cap(h("bayes_note"))));
+
+// ---------- players ----------
+const COLS = { h: ["main", "wRC+", "AVG", "HR", "RBI", "OBP", "SLG", "SB", "H", "BB", "SO", "PA", "wOBA", "wRAA", "OPS"], p: ["main", "FIP", "WHIP", "SO", "W", "SV", "IP", "K_pct", "BB_pct", "K_BB_pct", "K9", "BB9", "HR9", "ERA"] };
+const LIST = { bat: ["AVG", "HR", "RBI"], pit: ["SO", "WHIP", "IP"], rel: ["SO", "WHIP", "IP"] };
+const colName = (kind, c) => (c === "main" ? X().col[`main_${kind}`] : c === "SO" && kind === "p" ? X().so_p : X().col[c]);
+const num3 = n => n.toFixed(3).replace(/^0/, "");
+const pid = p => `${p.fz}.${p.team}`;
+const pHref = (kind, p) => { const g = L.group(kind, p); return `#players/${kind === "h" ? "bat" : g === "s" ? "pit" : "rel"}?p=${encodeURIComponent(pid(p))}`; };
+const query = q => Object.keys(q).filter(k => q[k]).map(k => `${k}=${encodeURIComponent(q[k])}`).join("&");
+function detail(kind, p) {
+  const x = X(), all = D[kind], g = L.group(kind, p), pl = L.place(all, kind, p, "main"), pool = all.filter(q => L.group(kind, q) === (g || (kind === "h" ? "h" : "r")));
+  const f = n => (kind === "h" ? num3(n) : n.toFixed(2));
+  return `<div class="det"><p class="big"><small>${esc(x.d_main[kind])}</small> ${esc(p.v.main[1])}</p>
+    <p>${p.age ? `${esc(x.age(p.age))}${LANG === "ja" ? "。" : ". "}` : ""}${esc(pl ? x.d_place[g](pl.rank, pl.n) : x.d_few)}</p>${strip(pool, { main: p.v.main[0], ci: p.ci }, kind)}
+    <p class="muted small">${esc(x.d_dots)}${LANG === "ja" ? "。" : ". "}${p.ci ? esc(x.d_strip) : ""}</p>
+    <p class="ink2">${p.ci ? `${esc(x.d_range(f(p.ci[1]), f(p.ci[2])))}${LANG === "en" ? " " : ""}${D.year === 2026 && kind === "h" ? esc(x.d_wide) : ""}` : esc(x.d_norange)}</p>${p.dy < 3 ? `<p class="hot">${esc(x.d_yr[p.dy])}</p>` : ""}
+    <dl class="st">${COLS[kind].slice(1).filter(c => p.v[c]).map(c => { const q = L.place(all, kind, p, c); return `<div><dt>${esc(colName(kind, c))}</dt><dd>${esc(p.v[c][1])}</dd>${q && !["PA", "IP"].includes(c) ? `<small>${esc(x.place(q.rank, q.n))}</small>` : ""}</div>`; }).join("")}</dl></div>`;
 }
-function stanBlock(host, r) {
-  host.appendChild(el(`<p><strong>${esc(t("stan_correction"))}</strong></p><p>${esc(r.m.stan).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</p>` + cap(h("stan_note"))));
-}
-function hitterDetail(host, r) {
-  const m = r.m;
-  if (!m) return;
-  const avg = t("avg_short");
-  host.appendChild(el(`<div class="metrics">` +
-    metric("wOBA", m.woba, `${m.woba_d} vs ${avg}`, false, h("woba_value_desc")) +
-    metric("wRC+", m.wrc, `${m.wrc_d} vs 100`, false, h("wrcplus_value_desc")) + `</div>` +
-    `<div class="metrics">` + metric("wRAA", m.wraa, m.wraa_pos ? t("above_avg") : t("below_avg"), false, h("wraa_value_desc")) + `</div>`));
-  if (m.bayes) bayesBlock(host, r, "h"); else if (m.stan) stanBlock(host, r);
-  host.appendChild(el(det(esc(t("formula_hitter")), h("formula_hitter_content"))));
-}
-function pitcherDetail(host, r) {
-  const m = r.m, avg = t("avg_short");
-  let s = "";
-  if (m.fip || m.k) {
-    s += `<div class="metrics">`;
-    if (m.fip) s += metric("FIP", m.fip[0], `${m.fip[1]} vs ${avg}`, true, h("fip_value_desc"));
-    if (m.k) {
-      s += metric("K%", m.k[0], `${m.k[1]} vs ${avg}`, false, h("k_pct_desc"));
-      s += metric("BB%", m.bb[0], `${m.bb[1]} vs ${avg}`, true, h("bb_pct_desc"));
-      s += metric("K-BB%", m.kbb[0], `${m.kbb[1]} vs ${avg}`, false, h("k_bb_pct_desc"));
+function pagePlayers(h, arg, q) {
+  const x = X(), seg = x.seg[arg] ? arg : "bat", kind = seg === "bat" ? "h" : "p", cols = COLS[kind], sort = cols.includes(q.sort) ? q.sort : "main";
+  const st = { team: D.teams.order.includes(q.team) ? q.team : "", q: q.q || "", sort, p: q.p || "" };
+  h.innerHTML = `<h1>${esc(x.p_h)}</h1><p class="lead">${esc(x.p_lead(D.year))}</p>
+    <div class="seg" id="seg">${Object.keys(x.seg).map(k => `<a href="#players/${k}${st.team ? `?team=${encodeURIComponent(st.team)}` : ""}" class="${k === seg ? "on" : ""}">${esc(x.seg[k])}</a>`).join("")}</div>
+    <div class="flt"><label>${esc(x.q)}<input type="search" id="q" value="${esc(st.q)}" placeholder="${esc(x.q_ph[seg])}" autocomplete="off"></label>
+      <label>${esc(x.th.team)}<select id="ft"><option value="">${esc(x.all_teams)}</option>${D.teams.order.map(t => `<option value="${esc(t)}"${t === st.team ? " selected" : ""}>${esc(tn(t))}</option>`).join("")}</select></label>
+      ${seg === "new" ? "" : `<label>${esc(x.sort)}<select id="fs">${cols.map(c => `<option value="${esc(c)}"${c === sort ? " selected" : ""}>${esc(colName(kind, c))}</option>`).join("")}</select></label>`}</div>
+    <p class="muted small" id="pool"></p><div id="list"></div>`;
+  const list = $("#list");
+  const save = () => history.replaceState(null, "", `#players/${seg}${query({ team: st.team, q: st.q, sort: st.sort === "main" ? "" : st.sort, p: st.p }) ? "?" : ""}${query({ team: st.team, q: st.q, sort: st.sort === "main" ? "" : st.sort, p: st.p })}`);
+  function draw() {
+    const fz = L.fuzzy(st.q, D.variant), match = p => (!st.team || p.team === st.team) && (!fz || p.fz.includes(fz));
+    if (seg === "new") {
+      const rows = D.first.filter(match);
+      $("#pool").textContent = x.pool.new;
+      list.innerHTML = rows.length ? `<div class="two cards">${rows.map(p => `<div class="card"><h3>${esc(p.p)} <span class="muted small">${esc(tn(p.team))}　${esc(x.new_k[p.kind])}</span></h3><p class="big"><small>${esc(x.d_main[p.kind])}</small> ${esc(p.main[1])}</p>${strip(D[p.kind].filter(z => ["h", "s"].includes(L.group(p.kind, z))), { main: p.main[0], ci: p.ci }, p.kind)}<p class="ink2 small">${p.ci ? esc(x.d_range(...[p.ci[1], p.ci[2]].map(n => (p.kind === "h" ? num3(n) : n.toFixed(2))))) : ""} ${esc(x.new_prev[p.kind](p.origin, p.prev))}</p></div>`).join("")}</div><p class="muted small">${esc(x.d_strip)}</p>` : `<p>${esc(x.none)}</p>`;
+      return;
     }
-    s += `</div>`;
+    const g = { bat: "h", pit: "s", rel: "r" }[seg], sel = st.p && D[kind].find(p => pid(p) === st.p);
+    // a name search looks at everyone; otherwise only the regulars of the group
+    const rows = L.sorted(D[kind].filter(p => match(p) && (fz || L.group(kind, p) === g)), kind, st.sort);
+    if (sel && !rows.slice(0, SHOWN).includes(sel)) { const i = rows.indexOf(sel); if (i >= 0) SHOWN = i + 1; else rows.unshift(sel); }
+    const extra = LIST[seg].filter(c => c !== st.sort), first = st.sort, vis = rows.slice(0, SHOWN);
+    $("#pool").textContent = `${fz ? x.few : x.pool[seg]}${LANG === "ja" ? "　" : " · "}${x.n_shown(vis.length, rows.length)}`;
+    list.innerHTML = !rows.length ? `<p>${esc(x.none)}</p>` : `<div class="pl hd small muted"><span></span><span>${esc(x.th.name)}</span><span>${esc(colName(kind, first))}</span>${extra.map((c, i) => `<span class="x${i}">${esc(colName(kind, c))}</span>`).join("")}</div>${vis.map((p, i) => { const on = p === sel; return `<div class="${on ? "row on" : "row"}"><button type="button" class="pl" data-p="${esc(pid(p))}" aria-expanded="${on}"><span class="muted">${i + 1}</span><span><b>${esc(p.p)}</b> <small class="muted">${esc(tn(p.team))}</small></span><strong>${esc(p.v[first][1])}</strong>${extra.map((c, j) => `<span class="x${j}">${esc(p.v[c] ? p.v[c][1] : "–")}</span>`).join("")}</button>${on ? detail(kind, p) : ""}</div>`; }).join("")}${rows.length > vis.length ? `<p><button type="button" class="b" id="more">${esc(x.more)}</button></p>` : ""}`;
+    list.querySelectorAll("[data-p]").forEach(b => b.addEventListener("click", () => {
+      st.p = st.p === b.dataset.p ? "" : b.dataset.p; save(); draw();
+      const n = [...list.querySelectorAll("[data-p]")].find(e => e.dataset.p === b.dataset.p); n.focus({ preventScroll: true }); if (n.getBoundingClientRect().top < 0) n.scrollIntoView();
+    }));
+    const m = $("#more"); if (m) m.addEventListener("click", () => { const k = SHOWN; SHOWN += 50; draw(); list.querySelectorAll("[data-p]")[k].focus(); });
   }
-  if (m.k9) {
-    s += `<div class="metrics">` + metric("K/9", m.k9[0], `${m.k9[1]} vs ${avg}`, false, h("k9_desc")) +
-      metric("BB/9", m.bb9[0], `${m.bb9[1]} vs ${avg}`, true, h("bb9_desc")) +
-      metric("HR/9", m.hr9[0], `${m.hr9[1]} vs ${avg}`, true, h("hr9_desc")) + `</div>`;
-  }
-  host.appendChild(el(s));
-  if (m.bayes) bayesBlock(host, r, "p"); else if (m.stan) stanBlock(host, r);
-  host.appendChild(el(det(esc(t("formula_pitcher")), h("formula_pitcher_content"))));
+  SHOWN = 30; draw();
+  $("#q").addEventListener("input", e => { st.q = e.target.value.trim(); st.p = ""; SHOWN = 30; save(); draw(); });
+  $("#ft").addEventListener("change", e => { st.team = e.target.value; st.p = ""; SHOWN = 30; save(); draw(); document.querySelectorAll("#seg a").forEach((a, i) => { a.href = `#players/${Object.keys(x.seg)[i]}${st.team ? `?team=${encodeURIComponent(st.team)}` : ""}`; }); });
+  if ($("#fs")) $("#fs").addEventListener("change", e => { st.sort = e.target.value; SHOWN = 30; save(); draw(); });
+  if (st.p && list.querySelector(".row.on")) list.querySelector(".row.on").scrollIntoView({ block: "center" });
 }
 
-function leaderCard(rank, r, val) {
-  const medal = RANK_MEDAL[rank] || "", border = RANK_BORDER[rank] || "#333";
-  return `<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;margin:4px 0;background:#0d0d24;border:1px solid ${border}88;border-radius:8px;">
-    <span style="min-width:24px;font-size:16px;text-align:center;">${medal || rank}</span>
-    <span style="flex:1;color:#e0e0e0;font-weight:bold;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.p)}${badge(r.dy)}</span>
-    <span style="color:#888;font-size:12px;white-space:nowrap;">${esc(teamDisp(r.team))}</span>
-    <span style="min-width:50px;text-align:right;color:#00e5ff;font-size:16px;font-weight:bold;">${esc(val)}</span></div>`;
+// ---------- past seasons ----------
+function pagePast(h, arg) {
+  const x = X(), ys = [...new Set([...Object.keys(D.hist), ...Object.keys(D.results)])].map(Number).sort((a, b) => b - a), y = ys.includes(+arg) ? +arg : ys.find(q => D.hist[q]);
+  const res = D.results[y], rows = res ? res.teams.map(t => Object.assign({ pred: t.med }, t)) : D.hist[y], m = L.seasonMiss(rows), val = r => (r.pred == null ? r.pyth : r.pred);
+  const dom = domain(rows.flatMap(r => [r.W, val(r), ...(r.r95 || [])]));
+  const all = ys.map(q => ({ q, v: L.seasonMiss(D.results[q] ? D.results[q].teams.map(t => ({ W: t.W, pred: t.med })) : D.hist[q]) })).filter(r => r.v != null);
+  h.innerHTML = `<h1>${esc(x.past_h)}</h1><div class="chips">${ys.slice().reverse().map(q => link(`#past/${q}`, q, q === y ? "b on" : "b")).join("")}</div>
+    <p class="lead">${esc(m == null ? x.past_p(y) : x.past_m(y, f1(m)))}</p>${m == null ? "" : `<p class="ink2 small">${esc(res ? x.past_real(y) : x.past_n)}</p>`}
+    <section>${key(true, m == null ? x.past_key : x.key_med, !!res)}<div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(x.lg[l])}</h3>${ranges(rows.filter(r => r.lg === l).map(r => ({ html: `<b class="rk">${r.rank}</b>${tlink(r.team)}`, r80: r.r80, r95: r.r95, med: val(r), act: r.W, note: `<b>${esc(x.wins(r.W))}</b> <span class="muted">${esc(sg(r.W - val(r)))}</span>` })), dom)}</div>`).join("")}</div></section>
+    <section><h2>${esc(x.past_all)}</h2><div class="card">${bars(all.map(r => ({ html: link(`#past/${r.q}`, r.q), v: r.v, on: r.q === y })), f1)}<p class="muted small">${esc(x.past_all_n)}${LANG === "en" ? " " : ""}${esc(Object.keys(D.results).map(q => x.past_real(q)).join(" "))}</p></div></section>`;
 }
-function rankPage(host, q, kind) {
-  const R = D.rank[kind], list = kind === "h" ? D.hitters : D.pitchers;
-  const route = kind === "h" ? "hrank" : "prank";
-  const labels = R.labels[LANG];
-  const n = Math.max(5, Math.min(50, parseInt(q.n, 10) || 20));
-  const sort = labels.some(l => l[1] === q.sort) ? q.sort : labels[0][1];
-  host.innerHTML = `<h3>${esc(t(kind === "h" ? "hitter_rank_title" : "pitcher_rank_title"))}</h3>
-    <div class="row"><label>${esc(t("show_n"))}: <b id="nval">${n}</b><input type="range" id="n" min="5" max="50" step="1" value="${n}"></label>
-    <label>${esc(t("sort_by"))}<select id="sort">${labels.map(([lab, col]) => `<option value="${esc(col)}"${col === sort ? " selected" : ""}>${esc(lab)}</option>`).join("")}</select></label></div>
-    <div id="cards"></div>`;
-  const go = () => { location.hash = `#${route}?sort=${encodeURIComponent(host.querySelector("#sort").value)}&n=${host.querySelector("#n").value}`; };
-  host.querySelector("#sort").addEventListener("change", go);
-  host.querySelector("#n").addEventListener("input", e => { host.querySelector("#nval").textContent = e.target.value; });
-  host.querySelector("#n").addEventListener("change", go);
-  const cards = rows => rows.slice(0, n).map(([i, v], k) => leaderCard(k + 1, list[i], v)).join("");
-  host.querySelector("#cards").innerHTML = cards(R.lists[sort]);
-  if (kind === "p") {
-    host.appendChild(el("<hr>" + det(esc(t("reliever_rank_title")), cap(h("reliever_rank_caption")) + cards(R.rel[sort]))));
-  }
-}
-
-function standingsPage(host, q) {
-  const S = D.standings;
-  host.innerHTML = `<h3>${esc(t("standings_title"))}</h3>` + info(h("standings_info")) + cap(h("stan_standings_note")) +
-    `<h2>${esc(t("standings_2026_title"))}</h2>` + cap(h("standings_2026_caption"));
-  for (const [lgc, lab] of [["CL", t("central_league")], ["PL", t("pacific_league")]]) {
-    const lg = S.lg[lgc];
-    let s = `<p><strong>${esc(lab)}</strong></p>`;
-    lg.forEach((r, i) => {
-      const g = glow(r.team), rank = i + 1, medal = RANK_MEDAL[rank] || "";
-      const badgeM = r.mc > 0 ? `<span style="color:#ff9944;font-size:11px;background:#2a1500;padding:2px 6px;border-radius:4px;white-space:nowrap;">${esc(fmt(t("missing_badge"), { n: r.mc }))}</span>` : "";
-      s += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:10px 14px;margin:4px 0;background:#0d0d24;border-left:4px solid ${g};border-radius:6px;">
-        <span style="min-width:24px;font-size:16px;text-align:center;">${medal || rank}</span>
-        <span style="min-width:70px;color:${g};font-weight:bold;font-size:15px;">${esc(teamDisp(r.team))}</span>
-        <span style="color:#00e5ff;font-size:18px;font-weight:bold;">${esc(r.W)}${esc(t("wins_suffix"))}</span>
-        <span style="color:#888;font-size:13px;white-space:nowrap;">${esc(r.L)}${esc(t("losses_suffix"))}</span>
-        <span style="color:#aaa;font-size:11px;white-space:nowrap;">${esc(t("wpct_prefix"))}${esc(r.wpct)}</span>
-        <span style="color:#666;font-size:11px;white-space:nowrap;">${esc(t("rs_label"))}${esc(r.rs)} / ${esc(t("ra_label"))}${esc(r.ra)}</span>${badgeM}</div>`;
-    });
-    host.appendChild(el(s));
-    const rev = lg.slice().reverse();
-    plot(chartDiv(host), [{ type: "bar", name: t("pred_wins_label"), orientation: "h", y: rev.map(r => teamDisp(r.team)),
-      x: rev.map(r => r.w), marker: { color: rev.map(r => D.teams.color[r.team] || "#333") } }], {
-      height: 300, xaxis: { title: { text: t("pred_wins_label") }, range: [0, Math.max(...lg.map(r => r.w)) * 1.1], gridcolor: "#222" },
-      yaxis: { gridcolor: "#222" }, margin: { l: 90, r: 10, t: 10, b: 50 },
-    });
-  }
-  let s = `<hr><p><strong>${esc(t("team_sim_title"))}</strong></p>` + cap(h("team_sim_note"));
-  for (const [lgc, lab] of [["CL", t("central_league")], ["PL", t("pacific_league")]]) {
-    s += `<p><strong>${esc(lab)}</strong></p>` + table(S.sim[lgc][LANG]);
-  }
-  const sep = LANG === "en" ? " / " : "、";
-  let miss = h("missing_expander_content") + "<hr>";
-  for (const [lgc, lab] of [["CL", t("central_league")], ["PL", t("pacific_league")]]) {
-    miss += `<p><strong>${esc(lab)}</strong></p><ul class="plain">`;
-    for (const tm of (lgc === "CL" ? D.teams.central : D.teams.pacific)) {
-      const m = D.top.team[tm].missing;
-      if (!m.length) { miss += `<li><strong>${esc(teamDisp(tm))}</strong>: ${esc(t("all_projected"))}</li>`; continue; }
-      const parts = m.map(x => `${esc(x.name)}（${esc(t(x.kind === "foreign" ? "foreign_player" : "rookie_no_data"))}, ${esc(t("wraa_zero_inline"))}）`);
-      miss += `<li><strong>${esc(teamDisp(tm))}</strong>: ${esc(fmt(t("n_players"), { n: m.length }))} — ${parts.join(sep)}</li>`;
-    }
-    miss += "</ul>";
-  }
-  s += det(esc(t("missing_expander_all")), miss) + det(esc(t("method_expander")), h("method_content"));
-  host.appendChild(el(s));
-
-  // past seasons
-  const H = D.hist;
-  const year = H.years.includes(parseInt(q.year, 10)) ? parseInt(q.year, 10) : H.years[H.years.length - 1];
-  const hs = el(`<hr><h3>${esc(t("historical_title"))}</h3><div class="row"><label>${esc(t("year_label"))}<select id="hy">` +
-    H.years.map(y => `<option${y === year ? " selected" : ""}>${y}</option>`).join("") + `</select></label></div>`);
-  host.appendChild(hs);
-  hs.querySelector("#hy").addEventListener("change", e => { location.hash = `#standings?year=${e.target.value}`; });
-  const Y = H.by_year[String(year)];
-  for (const [lgc, lab] of [["CL", t("central_league")], ["PL", t("pacific_league")]]) {
-    const lg = Y[lgc];
-    if (!lg.length) continue;
-    let c = `<p><strong>${esc(lab)}</strong></p>`;
-    lg.forEach((r, i) => {
-      const g = glow(r.team), rank = i + 1, medal = RANK_MEDAL[rank] || "";
-      const dc = r.pos ? "#4CAF50" : "#ff4466";
-      const pred = r.kind === "marcel"
-        ? `<span style="color:#00e5ff;font-size:12px;white-space:nowrap;">${esc(t("expected_prefix"))} ${esc(r.pv)}${esc(t("wins_suffix"))}</span>`
-        : `<span style="color:#888;font-size:12px;white-space:nowrap;">${esc(t("pyth_prefix"))} ${esc(r.pv)}${esc(t("wins_suffix"))}</span>`;
-      c += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 12px;margin:4px 0;background:#0d0d24;border-left:3px solid ${g};border-radius:6px;">
-        <span style="min-width:25px;font-size:14px;text-align:center;">${medal || rank}</span>
-        <span style="min-width:90px;color:${g};font-weight:bold;white-space:nowrap;">${esc(teamDisp(r.team))}</span>
-        <span style="color:#e0e0e0;white-space:nowrap;">${esc(fmt(t("record_fmt"), { w: r.W, l: r.L }))}</span>
-        <span style="color:#888;font-size:12px;white-space:nowrap;">${esc(r.wpct)}</span>
-        ${pred}<span style="color:${dc};font-size:12px;font-weight:bold;">${esc(r.diff)}</span></div>`;
-    });
-    host.appendChild(el(c));
-    const rev = lg.slice().reverse(), names = rev.map(r => teamDisp(r.team));
-    plot(chartDiv(host), [
-      { type: "bar", name: t("actual_wins_bar"), orientation: "h", y: names, x: rev.map(r => r.W), marker: { color: rev.map(r => D.teams.color[r.team] || "#333") } },
-      { type: "bar", name: t(Y.has_marcel ? "expected_wins_bar" : "pyth_wins_bar"), orientation: "h", y: names, x: rev.map(r => r.bar_pred), marker: { color: "#336699" } },
-    ], {
-      barmode: "group", height: 350, xaxis: { title: { text: t("wins_y") }, gridcolor: "#222" }, yaxis: { gridcolor: "#222" },
-      margin: { l: 90, r: 10, t: 40, b: 50 }, legend: { orientation: "h", y: 1.12, font: { color: "#e0e0e0" } },
-    });
-  }
-}
-
-function simPage(host) {
-  host.innerHTML = `<h3>${esc(t("team_sim_title"))}</h3>` + cap(h("team_sim_subtitle")) + info(h("team_sim_note"));
-  for (const [lgc, lab] of [["CL", t("central_league")], ["PL", t("pacific_league")]]) {
-    const S = D.sim[lgc];
-    host.appendChild(el(`<h2>${esc(lab)}</h2><p><strong>${esc(t("prob_table_title"))}</strong></p>` + table(S[LANG]) +
-      `<p><strong>${esc(fmt(t("fan_chart_title"), { league: lab }))}</strong></p>` + cap(h("fan_chart_note"))));
-    const traces = [];
-    for (const r of S.fan) {
-      const color = D.teams.color[r.team] || "#333333", disp = teamDisp(r.team);
-      traces.push({ type: "bar", y: [disp], x: [r.hi95 - r.lo95], base: [r.lo95], orientation: "h", showlegend: false,
-        marker: { color: rgba(color, 0.2) }, hovertemplate: `95% CI: ${r.ci95}<extra>${disp}</extra>` });
-      traces.push({ type: "bar", y: [disp], x: [r.hi80 - r.lo80], base: [r.lo80], orientation: "h", showlegend: false,
-        marker: { color: rgba(color, 0.5) }, hovertemplate: `80% CI: ${r.ci80}<extra>${disp}</extra>` });
-      traces.push({ type: "scatter", x: [r.med], y: [disp], mode: "markers+text", marker: { size: 12, color: color, symbol: "diamond" },
-        text: [r.med_txt], textposition: "middle right", textfont: { color: "#e0e0e0", size: 12 }, showlegend: false,
-        hovertemplate: `Median: ${r.med_hover}W<extra>${disp}</extra>` });
-    }
-    plot(chartDiv(host), traces, {
-      height: Math.max(350, S.fan.length * 70), barmode: "overlay",
-      xaxis: { title: { text: t("pred_wins_label") }, gridcolor: "#333" },
-      yaxis: { gridcolor: "#333", categoryorder: "array", categoryarray: S.fan.map(r => teamDisp(r.team)).reverse() },
-      margin: { l: 100, r: 20, t: 10, b: 40 },
-    });
-  }
-  host.appendChild(el(det(esc(t("mc_method_expander")), h("mc_method_content"))));
-}
-
-function wpctPage(host, q) {
-  const [y0, y1] = D.wpct.years;
-  const team = D.teams.order.includes(q.team) ? q.team : D.teams.order[0];
-  const year = Math.max(y0, Math.min(y1, parseInt(q.year, 10) || y1));
-  host.innerHTML = `<h3>${esc(t("team_wpct_title"))}</h3><div class="row">
-    <label>${esc(t("team_label"))}<select id="tm">${D.teams.order.map(tm => `<option value="${esc(tm)}"${tm === team ? " selected" : ""}>${esc(teamDisp(tm))}</option>`).join("")}</select></label>
-    <label>${esc(t("year_label"))}: <b id="yv">${year}</b><input type="range" id="yr" min="${y0}" max="${y1}" step="1" value="${year}"></label></div><div id="wcard"></div>`;
-  const go = () => { location.hash = `#wpct?team=${encodeURIComponent(host.querySelector("#tm").value)}&year=${host.querySelector("#yr").value}`; };
-  host.querySelector("#tm").addEventListener("change", go);
-  host.querySelector("#yr").addEventListener("input", e => { host.querySelector("#yv").textContent = e.target.value; });
-  host.querySelector("#yr").addEventListener("change", go);
-  const out = host.querySelector("#wcard");
-  const c = D.wpct.cards[`${team}|${year}`];
-  if (!c) { out.innerHTML = warn(esc(fmt(t("no_data_team_year"), { team: teamDisp(team), year: year }))); return; }
-  const g = glow(team);
-  const cell = (lab, val, color, size) => `<div style="text-align:center;padding:8px;background:#1a1a2e;border-radius:8px;">
-    <div style="color:#888;font-size:11px;">${esc(lab)}</div><div style="color:${color};font-size:${size}px;font-weight:bold;">${val}</div></div>`;
-  out.innerHTML = `<div style="background:linear-gradient(135deg,#0d0d24,#1a1a3a);border:1px solid ${g}44;border-radius:12px;padding:16px;margin:8px 0;box-shadow:0 0 15px ${g}22;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <span style="color:${g};font-size:20px;font-weight:bold;">${esc(teamDisp(team))}</span>
-      <span style="color:#888;font-size:14px;">${esc(fmt(t("year_fmt"), { year: year }))}</span></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">` +
-    cell(t("actual_wpct"), esc(c.actual), "#e0e0e0", 22) + cell(t("pred_wpct"), esc(c.pyth), "#00e5ff", 22) +
-    cell(t("actual_record"), esc(fmt(t("record_fmt"), { w: c.W, l: c.L })), "#e0e0e0", 18) +
-    cell(t("expected_wins"), `${esc(c.pw)} <span style="font-size:12px;color:${c.good ? "#4CAF50" : "#ff4466"};">(${esc(c.diff)} ${esc(t("vs_actual"))})</span>`, "#ffaa44", 18) +
-    `</div></div>`;
-  const x = `${t("rs_label")} / ${t("ra_label")}`;
-  plot(chartDiv(out), [
-    { type: "bar", name: t("rs_label"), x: [x], y: [c.RS], marker: { color: "#4CAF50" } },
-    { type: "bar", name: t("ra_label"), x: [x], y: [c.RA], marker: { color: "#F44336" } },
-  ], { barmode: "group", height: 300, xaxis: { gridcolor: "#333" }, yaxis: { gridcolor: "#333" }, margin: { l: 50, r: 10, t: 20, b: 40 } });
-}
-
-function foreignPage(host, q) {
-  const F = D.foreign;
-  const all = t("all_teams");
-  const team = F.teams.includes(q.team) ? q.team : "";
-  host.innerHTML = `<h3>${esc(t("foreign_title"))}</h3>` + cap(h("foreign_subtitle")) + info(h("foreign_note")) +
-    `<div class="row"><label>${esc(t("team_label"))}<select id="ft"><option value="">${esc(all)}</option>` +
-    F.teams.map(tm => `<option value="${esc(tm)}"${tm === team ? " selected" : ""}>${esc(teamDisp(tm))}</option>`).join("") + `</select></label></div>`;
-  host.querySelector("#ft").addEventListener("change", e => { location.hash = `#foreign?team=${encodeURIComponent(e.target.value)}`; });
-  const head = r => {
-    const g = glow(r.team);
-    return `<div style="background:linear-gradient(135deg,#0d0d24,#1a1a3a);border:1px solid ${g}44;border-radius:12px;padding:16px;margin:8px 0;box-shadow:0 0 15px ${g}22;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <div><span style="color:#e0e0e0;font-size:18px;font-weight:bold;">${esc(r.p)}</span><span style="color:#888;font-size:12px;margin-left:8px;">${esc(r.origin)}</span></div>
-        <span style="color:${g};font-size:12px;border:1px solid ${g}66;padding:2px 8px;border-radius:4px;white-space:nowrap;">${esc(teamDisp(r.team))}</span></div></div>`;
-  };
-  const sec = (rows, titleKey, prevKey, valKey, label, inv) => {
-    if (!rows.length) return;
-    host.appendChild(el(`<h2>${esc(t(titleKey))}</h2>`));
-    for (const r of rows.filter(r => !team || r.team === team)) {
-      host.appendChild(el(head(r) + `<div class="metrics">${metric(t(prevKey), r.prev)}${metric(t(valKey), r.v)}</div>`));
-      if (r.ci) ciBar(host, r.c, r.ci, label, glow(r.team), inv);
-    }
-  };
-  sec(F.h, "foreign_hitters_title", "prev_woba_label", "bayes_ops_label", "OPS", false);
-  sec(F.p, "foreign_pitchers_title", "prev_era_label", "bayes_era_label", "ERA", true);
-  host.appendChild(el(det(esc(t("foreign_method_expander")), h("foreign_method_content"))));
+function pageHow(h) {
+  const x = X();
+  h.innerHTML = `<h1>${esc(x.how_h)}</h1><p class="lead">${esc(x.own)}</p>${x.how.map(([a, b]) => `<section><h2>${esc(a)}</h2><p>${esc(b)}</p></section>`).join("")}
+    <section><h2>${esc(x.lim_h)}</h2><ul>${x.lim.map(s => `<li>${esc(s)}</li>`).join("")}</ul></section>
+    <section><h2>${esc(x.gl_h)}</h2><dl class="gl">${x.gl.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("")}</dl></section><p>${link(`${GH}#readme`, x.detail_l)}</p>`;
 }
 
 // ---------- shell ----------
-function parseHash() {
-  const raw = location.hash.replace(/^#/, "");
-  const [path, qs] = raw.split("?");
+const PAGES = { result: pageResult, team: pageTeam, players: pagePlayers, past: pagePast, how: pageHow };
+// addresses of the site before December 2026
+const OLD = { top: "result", standings: "result", sim: "result", wpct: "team", hrank: "players/bat", hitter: "players/bat", prank: "players/pit", pitcher: "players/pit", foreign: "players/new" };
+const dec = s => { try { return decodeURIComponent(s); } catch (e) { return ""; } };
+function parse() {
+  let [path, qs] = location.hash.replace(/^#/, "").split("?");
   const q = {};
-  if (qs) for (const kv of qs.split("&")) { const [k, v] = kv.split("="); if (k) q[decodeURIComponent(k)] = decodeURIComponent(v || ""); }
-  const page = PAGES.find(p => ROUTE[p] === path) || "page_top";
-  return { page, q };
+  for (const kv of (qs || "").split("&")) { const i = kv.indexOf("="); if (i > 0) q[dec(kv.slice(0, i))] = dec(kv.slice(i + 1)); }
+  if (OLD[path]) { if (path === "wpct" || path === "top") { if (q.team) path = `team/${encodeURIComponent(q.team)}`; else path = OLD[path]; } else path = OLD[path]; if (q.sort) delete q.sort; }
+  const [page, arg] = path.split("/");
+  return { page: PAGES[page] ? page : "result", arg: dec(arg || ""), q };
 }
 function render() {
-  const { page, q } = parseHash();
-  document.documentElement.lang = LANG;
-  document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.lang === LANG));
-  document.getElementById("title").textContent = t("sidebar_title");
-  document.getElementById("season").textContent = `${D.meta.target_year} Season`;
-  document.getElementById("nav").innerHTML = PAGES.map(p => `<a href="#${ROUTE[p]}" class="${p === page ? "on" : ""}">${esc(t(p))}</a>`).join("");
-  const glossary = det(esc(t("glossary")), `<ul class="plain">` +
-    ["glossary_ops", "glossary_era", "glossary_whip", "glossary_woba", "glossary_wrcplus"].map(k => `<li>${h(k)}</li>`).join("") + "</ul>");
-  document.getElementById("footer").innerHTML = (LANG === "en" ? `<p>${esc(t("player_name_note"))}</p>` : "") + glossary +
-    `<p>${h("data_source")}　Code MIT — <a href="https://github.com/yasumorishima/npb-prediction">GitHub</a></p>`;
-  const host = document.getElementById("app");
-  host.innerHTML = "";
-  const body = document.createElement("div");
-  host.appendChild(el(cap(h("data_source"))));
-  host.appendChild(body);
-  const fn = { page_top: pageTop, page_standings: standingsPage, page_team_sim: simPage,
-    page_hitter_rank: (b, qq) => rankPage(b, qq, "h"), page_pitcher_rank: (b, qq) => rankPage(b, qq, "p"),
-    page_team_wpct: wpctPage, page_hitter: (b, qq) => searchPage(b, qq, "h"), page_pitcher: (b, qq) => searchPage(b, qq, "p"),
-    page_foreign: foreignPage }[page];
-  fn(body, q);
+  const x = X(), { page, arg, q } = parse();
+  document.documentElement.lang = LANG; document.title = x.title; $("#title").textContent = x.title;
+  document.querySelectorAll(".lang button").forEach(b => { b.classList.toggle("on", b.dataset.lang === LANG); b.setAttribute("aria-pressed", b.dataset.lang === LANG); });
+  $("#nav").innerHTML = Object.keys(PAGES).map(p => `<a href="#${p}"${p === page ? ' class="on" aria-current="page"' : ""}>${esc(p === "result" ? (resYear() ? x.nav.result : x.nav.forecast(D.year)) : x.nav[p])}</a>`).join("");
+  $("#footer").innerHTML = `<p>${x.credit}</p><p>${link(GH, x.code)}　Code MIT</p>`;
+  const h = document.createElement("article"); $("#app").replaceChildren(h);
+  PAGES[page](h, arg, q);
 }
 document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => {
-  LANG = b.dataset.lang;
-  try { localStorage.setItem("npb_lang", LANG); } catch (e) { /* no storage */ }
-  if (D) render();
+  LANG = b.dataset.lang; try { localStorage.setItem("npb_lang", LANG); } catch (e) { /* storage blocked */ }
+  if (D) render(); else load();
 }));
-window.addEventListener("hashchange", () => { if (D) { render(); window.scrollTo(0, 0); } });
-fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => { D = d; render(); })
-  .catch(e => { document.getElementById("app").innerHTML = `<div class="box err">Failed to load data (${esc(e.message)}).</div>`; });
+let last = "";
+window.addEventListener("hashchange", () => { if (!D) return; const p = parse().page; render(); if (p !== "past" || last !== "past") window.scrollTo(0, 0); last = p; });
+async function load() {
+  $("#app").innerHTML = `<p class="muted">${esc(X().loading)}</p>`;
+  try {
+    const r = await fetch("data.json"); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    D = await r.json();
+  } catch (e) {
+    $("#app").innerHTML = `<div class="alert">${esc(X().failed)} <button type="button" class="b" id="retry">${esc(X().retry)}</button></div>`; $("#retry").addEventListener("click", load); return;
+  }
+  last = parse().page; render();
+}
+load();
