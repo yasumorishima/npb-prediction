@@ -2,10 +2,11 @@
 
 The build imports streamlit_app with NPB_APP_BASE_URL = this checkout, so both
 read the same files; these tests compare the exported JSON with the app's own
-functions and, for the tables, with the app rendered by Streamlit's AppTest.
+frames, the published forecast files and the registered scoring. The lists that
+the page builds itself (order, places) are checked in test_site_front.py.
 Offline: nothing is fetched.
 """
-import os
+import json
 import sys
 from pathlib import Path
 
@@ -16,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 pytest.importorskip("streamlit")
 pytest.importorskip("plotly")
-pytest.importorskip("markdown")
+import pandas as pd  # noqa: E402
 
 from site_build import build as B  # noqa: E402
 
@@ -39,155 +40,99 @@ def frames(app):
     return data, mh, mp
 
 
-def _apptest(**state):
-    from streamlit.testing.v1 import AppTest
-    assert os.environ["NPB_APP_BASE_URL"].startswith("file:")
-    at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=120)
-    for k, v in state.items():
-        at.session_state[k] = v
-    at.run()
-    assert not at.exception, [e.value for e in at.exception]
-    return at
-
-
-def _df_rows(df):
-    return {"cols": [str(c) for c in df.columns], "rows": [[str(v) for v in r] for r in df.itertuples(index=False)]}
-
-
 def test_season_is_the_apps(app, out):
     import config
     years = config.displayed_years(lambda n: (ROOT / "data" / "projections" / n).exists())
-    assert (out["meta"]["data_end_year"], out["meta"]["target_year"]) == years == (app.DATA_END_YEAR, app.TARGET_YEAR)
+    assert out["year"] == years[1] == app.TARGET_YEAR
 
 
 def test_players_are_the_apps_rows(app, out, frames):
     _, mh, mp = frames
-    assert len(out["hitters"]) == len(mh) > 100 and len(out["pitchers"]) == len(mp) > 100
-    for recs, df in ((out["hitters"], mh), (out["pitchers"], mp)):
+    assert len(out["h"]) == len(mh) > 100 and len(out["p"]) == len(mp) > 100
+    for recs, df, cols, stat in ((out["h"], mh, B.HITTER_COLS, "OPS"), (out["p"], mp, B.PITCHER_COLS, "ERA")):
+        with_ci = 0
         for rec, (_, row) in zip(recs, df.iterrows()):
-            assert (rec["p"], rec["team"], rec["dy"]) == (row["player"], row["team"], int(row["data_years"]))
-            assert rec["fz"] == app._fuzzy(row["player"])
-    # hitter metrics = the hitter page's numbers
-    for rec, (_, row) in zip(out["hitters"], mh.iterrows()):
-        m = rec["m"]
-        assert m["woba"] == f"{row['wOBA']:.3f}" and m["wrc"] == f"{int(row['wRC+'])}" and m["wraa"] == f"{row['wRAA']:+.1f}"
-        if "bayes" in m:
-            assert m["bayes"]["v"] == f"{row['bayes_OPS']:.3f}"
-            if m["bayes"]["ci"]:
-                assert m["bayes"]["ci"] == [row["bayes_OPS_lo95"], row["bayes_OPS_lo80"], row["bayes_OPS_hi80"], row["bayes_OPS_hi95"]]
-    for rec, (_, row) in zip(out["pitchers"], mp.iterrows()):
-        if "fip" in rec["m"]:
-            assert rec["m"]["fip"][0] == f"{row['FIP']:.2f}"
-        if "bayes" in rec["m"]:
-            assert rec["m"]["bayes"]["v"] == f"{row['bayes_ERA']:.2f}"
+            assert (rec["p"], rec["team"], rec["dy"], rec["fz"]) == (row["player"], row["team"], int(row["data_years"]), app._fuzzy(row["player"]))
+            assert set(rec["v"]) - {"main"} == {c for c in cols if pd.notna(row[c])}
+            for c in set(rec["v"]) - {"main"}:
+                n, text = rec["v"][c]
+                assert n == row[c] and float(text) == float(f"{row[c]:{cols[c]}}") and not text.startswith("0." if cols[c] == ".3f" else "x")
+            b = row[f"bayes_{stat}"]
+            assert rec["v"]["main"][0] == (b if pd.notna(b) else row[stat])
+            if rec["ci"]:
+                with_ci += 1
+                assert rec["ci"] == [row[f"bayes_{stat}_{k}"] for k in ("lo95", "lo80", "hi80", "hi95")]
+                assert rec["ci"] == sorted(rec["ci"])
+        assert with_ci == int(df[f"bayes_{stat}_lo80"].notna().sum()) > 100
 
 
-def test_cards_and_radar_equal_the_apps(app, out, frames):
-    _, mh, mp = frames
-    for kind, recs, df, card, rad in (("h", out["hitters"], mh, app.render_hitter_card, app.render_radar_chart),
-                                       ("p", out["pitchers"], mp, app.render_pitcher_card, app.render_pitcher_radar_chart)):
-        for i in list(range(0, len(df), max(1, len(df) // 15))) + [len(df) - 1]:
-            row, rec = df.iloc[i], recs[i]
-            for code, col in (("ja", 0), ("en", 1)):
-                with B.lang(app, code):
-                    html = card(row)
-                bars = B.parse_card_bars(html)
-                assert [[b["label"], b["pct"], b["avg"], b["disp"], b["color"]] for b in bars] == \
-                    [[b[col], b[2], b[3], b[4], b[5]] for b in rec["bars"]]
-                for b in rec["bars"]:  # the parser really read the card: every value appears in it
-                    assert f">{b[4]}</span>" in html and f"width:{b[2]}%" in html
-            fig = rad(row, title=row["player"], color="#00e5ff")
-            assert rec["radar"] == [round(float(v), 4) for v in list(fig.data[1].r)[:-1]]
-            assert out["radar"][kind]["avg"] == [round(float(v), 4) for v in list(fig.data[0].r)[:-1]]
-    first = out["hitters"][0]
-    assert [b[1] for b in first["bars"]][:5] == ["HR", "AVG", "OBP", "SLG", "OPS"]
-    n_bars = len(out["hitters"][0]["bars"])
-    assert n_bars == 7, n_bars  # HR AVG OBP SLG OPS wOBA wRC+
+def test_team_forecast_is_the_published_file(out):
+    df = pd.read_csv(ROOT / f"data/projections/team_sim_{out['year']}.csv").set_index("team")
+    assert len(out["forecast"]) == 12
+    for t in out["forecast"]:
+        r = df.loc[t["team"]]
+        assert [t["lg"], t["med"], *t["r80"], *t["r95"], t["p1"], t["p3"], t["p6"]] == \
+            [r[c] for c in ("league", "median_wins", "wins_80ci_lo", "wins_80ci_hi", "wins_95ci_lo", "wins_95ci_hi", "p_pennant", "p_cs", "p_last")]
 
 
-def test_radar_wrc_plus_axis_uses_the_players_value(out, frames):
-    """The radar read row['wRC_plus'] (no such column) and drew every batter at
-    100; fixed 2026-12-04 to read 'wRC+'."""
-    _, mh, _ = frames
-    vals = {rec["radar"][5] for rec in out["hitters"]}
-    assert len(vals) > 10
-    i = int(mh["wRC+"].idxmax())
-    assert out["hitters"][i]["radar"][5] == max(0.0, min(100.0, (mh.loc[i, "wRC+"] - 60.0)))
+def test_result_is_the_registered_scoring():
+    r = B.season_result(2026)
+    st = pd.read_csv(ROOT / "research/team_2026/standings_2026.csv").set_index("team")
+    f = pd.read_csv(ROOT / "data/projections/team_sim_2026.csv").set_index("team")
+    assert len(r["teams"]) == 12
+    for t in r["teams"]:
+        assert [t["rank"], t["W"], t["L"], t["T"]] == st.loc[t["team"], ["rank", "W", "L", "T"]].tolist()
+        assert t["med"] == f.loc[t["team"], "median_wins"] and t["r80"] == f.loc[t["team"], ["wins_80ci_lo", "wins_80ci_hi"]].tolist()
+    # recomputed here, not read
+    assert r["mae"]["model"] == pytest.approx(sum(abs(t["W"] - t["med"]) for t in r["teams"]) / 12)
+    assert r["k80"] == sum(t["r80"][0] <= t["W"] <= t["r80"][1] for t in r["teams"])
+    assert r["k95"] == sum(t["r95"][0] <= t["W"] <= t["r95"][1] for t in r["teams"])
 
 
-def test_rankings_equal_the_apps(app, out, frames):
-    _, mh, mp = frames
-    for _, col in out["rank"]["h"]["labels"]["ja"]:
-        df = app.hitter_ranking(mh, col, 50)
-        got = out["rank"]["h"]["lists"][col]
-        assert [out["hitters"][i]["p"] for i, _ in got] == df["player"].tolist()
-        assert [v for _, v in got] == [f"{x:{app.HITTER_RANK_FMT[col]}}" for x in df[col]]
-    for _, col in out["rank"]["p"]["labels"]["ja"]:
-        for key, rel in (("lists", False), ("rel", True)):
-            df = app.pitcher_ranking(mp, col, 50, relievers=rel)
-            assert [out["pitchers"][i]["p"] for i, _ in out["rank"]["p"][key][col]] == df["player"].tolist()
-    with B.lang(app, "en"):
-        assert out["rank"]["h"]["labels"]["en"] == list(app.hitter_sort_labels(mh).items())
+def test_a_season_without_scoring_has_no_result(tmp_path):
+    assert B.season_result(2027, tmp_path) is None
 
 
-def test_top_page(app, out, frames):
-    _, mh, mp = frames
-    assert out["top"]["h3"] == [int(i) for i in app.top3_hitters(mh).index]
-    assert out["top"]["p3"] == [int(i) for i in app.top3_pitchers(mp).index]
-    assert out["top"]["r3"] == [int(i) for i in app.top3_relievers(mp).index]
-    # team tables as Streamlit renders them, both languages (English raised KeyError before 2026-12-04)
-    for lang, code in (("日本語", "ja"), ("English", "en")):
-        for team in ("阪神", "西武"):
-            at = _apptest(lang=lang, selected_team=team)
-            dfs = [d.value for d in at.dataframe]
-            assert _df_rows(dfs[0]) == out["top"]["team"][team]["h_" + code]
-            assert _df_rows(dfs[1]) == out["top"]["team"][team]["p_" + code]
+def test_scoring_that_disagrees_with_the_standings_stops_the_build(tmp_path):
+    d = tmp_path / "research/team_2026"
+    d.mkdir(parents=True)
+    src = ROOT / "research/team_2026"
+    (d / "standings_2026.csv").write_text((src / "standings_2026.csv").read_text())
+    s = json.loads((src / "score2026.json").read_text())
+    s["per_team"][0]["W"] += 1
+    (d / "score2026.json").write_text(json.dumps(s))
+    with pytest.raises(RuntimeError, match="disagree"):
+        B.season_result(2026, tmp_path)
 
 
-def test_standings_and_simulation(app, out, frames):
+def test_history(app, out, frames):
     data, _, _ = frames
-    st26 = app._build_2026_standings(data, app._get_missing_players(data))
-    for lg in ("CL", "PL"):
-        exp = st26[st26["league"] == lg].sort_values("pred_WPCT", ascending=False)
-        got = out["standings"]["lg"][lg]
-        assert [r["team"] for r in got] == exp["team"].tolist()
-        assert [r["w"] for r in got] == pytest.approx(exp["pred_W"].tolist(), abs=0)
-        assert [r["W"] for r in got] == [f"{x:.0f}" for x in exp["pred_W"]]
-    at = _apptest(lang="日本語", page_key="page_standings")
-    assert [_df_rows(d.value) for d in at.dataframe] == [out["standings"]["sim"][lg]["ja"] for lg in ("CL", "PL")]
-    at = _apptest(lang="English", page_key="page_team_sim")
-    assert [_df_rows(d.value) for d in at.dataframe] == [out["sim"][lg]["en"] for lg in ("CL", "PL")]
-
-
-def test_history_and_team_wpct(app, out, frames):
-    data, _, _ = frames
-    for year in out["hist"]["years"]:
-        df, has_marcel = app.historical_year(data, year)
-        y = out["hist"]["by_year"][str(year)]
-        assert y["has_marcel"] == has_marcel
-        for lg in ("CL", "PL"):
-            exp = df[df["league"] == lg].sort_values("actual_WPCT", ascending=False)
-            assert [r["team"] for r in y[lg]] == exp["team"].tolist()
-            assert [r["W"] for r in y[lg]] == exp["W"].astype(int).tolist()
-    assert out["hist"]["by_year"]["2015"]["has_marcel"] is False and out["hist"]["by_year"]["2018"]["has_marcel"] is True
-    assert out["wpct"]["years"] == [2015, app.DATA_END_YEAR]
-    pyth = data["pythagorean"]
-    r = pyth[(pyth["team"] == "西武") & (pyth["year"] == 2018)].iloc[0]
-    c = out["wpct"]["cards"]["西武|2018"]
-    assert (c["actual"], c["W"], c["L"], c["pw"]) == (f"{r['actual_WPCT']:.3f}", int(r["W"]), int(r["L"]), f"{r['pyth_W_npb']:.1f}")
+    assert min(out["hist"]) == "2015" and len(out["hist"]) >= 11
+    for year, rows in out["hist"].items():
+        df, has_marcel = app.historical_year(data, int(year))
+        df = df.set_index("team")
+        assert len(rows) == 12
+        for r in rows:
+            e = df.loc[r["team"]]
+            assert [r["W"], r["L"], r["rs"], r["ra"], r["pyth"]] == [e["W"], e["L"], e["RS"], e["RA"], e["pyth_W_npb"]]
+            assert r["pred"] == (e["pred_W"] if has_marcel else None)
+            better = df[df["league"] == e["league"]]["actual_WPCT"]
+            assert 1 + sum(better > e["actual_WPCT"]) <= r["rank"] <= sum(better >= e["actual_WPCT"])
+        assert [r["rank"] for r in rows] == [1, 2, 3, 4, 5, 6] * 2
+    assert [r["team"] for r in out["hist"]["2022"] if r["rank"] == 1] == ["ヤクルト", "オリックス"]   # level on wins, decided by head-to-head
+    assert out["hist"]["2015"][0]["pred"] is None and out["hist"]["2018"][0]["pred"] is not None
 
 
 def test_foreign_and_missing(app, out, frames):
     data, _, _ = frames
-    fh = data["foreign_hitters"]
-    assert [r["p"] for r in out["foreign"]["h"]] == fh["player"].tolist()
-    assert [r["v"] for r in out["foreign"]["h"]] == [f"{x:.3f}" for x in fh["bayes_OPS"]]
+    want = data["foreign_hitters"]["player"].tolist() + data["foreign_pitchers"]["player"].tolist()
+    assert [r["p"] for r in out["first"]] == want
+    assert [r["main"][0] for r in out["first"]] == data["foreign_hitters"]["bayes_OPS"].tolist() + data["foreign_pitchers"]["bayes_ERA"].tolist()
     missing = app._get_missing_players(data)
-    assert {k: v["missing"] for k, v in out["top"]["team"].items()} == {k: missing.get(k, []) for k in app.TEAMS}
+    assert out["missing"] == {k: missing.get(k, []) for k in app.TEAMS}
 
 
-def test_texts_cover_both_languages(out):
-    from translations import TEXTS
-    assert out["i18n"]["t"]["ja"] == TEXTS["ja"] and out["i18n"]["t"]["en"] == TEXTS["en"]
-    assert "<strong>" in out["i18n"]["h"]["ja"]["top_warning"]
-    assert 'href="https://npb.jp"' in out["i18n"]["h"]["en"]["data_source"]
+def test_no_actual_player_results_in_the_public_file(out):
+    """Player tables of the season itself may not be redistributed: only forecasts are in the file."""
+    assert set(out) == {"year", "teams", "variant", "forecast", "results", "hist", "h", "p", "first", "missing"}
+    assert all(set(r) == {"p", "fz", "team", "dy", "age", "ci", "v"} for r in out["h"] + out["p"])

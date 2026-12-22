@@ -1,7 +1,7 @@
 name: Pages
 
 # The public site (GitHub Pages, https://yasumorishima.github.io/npb-prediction/):
-# site/ (HTML/JS, Plotly) + site/data.json built by site_build/build.py from the
+# site/ (HTML/JS, no library) + data.json built by site_build/build.py from the
 # Streamlit app's own functions over this checkout's data/projections files.
 # The build only reads files; a missing or empty input fails the run (no empty site).
 #
@@ -21,6 +21,9 @@ on:
       - "config.py"
       - "roster_current.py"
       - "data/projections/**"
+      - "data/raw/npb_standings_*.csv"
+      - "research/team_*/score*.json"
+      - "research/team_*/standings_*.csv"
       - ".github/workflows/pages.yml"
   workflow_run:
     workflows: ["Annual NPB Update", "Fetch NPB Game Scores (Park Factors)"]
@@ -57,7 +60,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r site_build/requirements.txt
       - name: Equality tests (site data = the app's functions)
-        run: python -m pytest -q tests/test_site_data.py
+        run: python -m pytest -q tests/test_site_data.py tests/test_site_front.py
       - name: Build
         run: |
           mkdir -p _site

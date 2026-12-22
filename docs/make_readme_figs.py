@@ -10,7 +10,7 @@ are recomputed and checked against T5_k_inside_80 / _95 of the json.
 
     python docs/make_readme_figs.py --app-gif <frame dir>
 
-also joins the four screenshots taken by docs/app_gif.js (live Streamlit app)
+also joins the four screenshots taken by docs/app_gif.js (the public site)
 into docs/images/app_tour.gif.
 """
 import sys
@@ -84,7 +84,7 @@ if "--app-gif" in sys.argv:
     frames_dir = Path(sys.argv[sys.argv.index("--app-gif") + 1])
     shots = [Image.open(frames_dir / f"app_{i}.png").convert("RGB") for i in range(4)]
     shots = [im.resize((960, round(im.height * 960 / im.width)), Image.LANCZOS) for im in shots]
-    pal = [im.quantize(colors=128, method=Image.Quantize.MEDIANCUT) for im in shots]
+    pal = [im.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE) for im in shots]
     gif = ROOT / "docs" / "images" / "app_tour.gif"
     pal[0].save(gif, save_all=True, append_images=pal[1:], duration=[2500, 3500, 3500, 3500], loop=0, optimize=True)
     print("wrote", gif, gif.stat().st_size)
