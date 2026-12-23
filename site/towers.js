@@ -7,8 +7,8 @@ export function towers(host, rows, o) {
   const step = STEP, X = k => (k - (n - 1) / 2) * step;
   let sel = o.sel == null ? null : o.sel; const all = [], choose = z => { sel = z.q.id; P.B.at(P.t); P.redraw(); if (o.onPick) o.onPick(sel); };
   const P = open(host, {
-    dur, text: o.text, say: t => (t < T0 ? o.say[0] : done && t < T1 ? o.say[1] : moves && t < dur - 0.02 ? o.say[2] : ""), names: o.names, across: slim ? 1 : rows.length, aspect: slim ? (n > 7 ? 1.05 : 1.12) / rows.length : rows.length > 1 ? 2.45 : 2.1,
-    cam: { look: [0, tall * 0.5 - (slim ? 0.45 : 0.1), 0], a: -0.16, up: 0.14, wide: n * step + 0.9, tall: tall + 3.4, sway: 0.14 },
+    dur, text: o.text, parks: o.parks, say: t => (t < T0 ? o.say[0] : done && t < T1 ? o.say[1] : moves && t < dur - 0.02 ? o.say[2] : ""), names: o.names, across: slim ? 1 : rows.length, aspect: slim ? (n > 7 ? 1.05 : 1.12) / rows.length : rows.length > 1 ? 2.45 : 2.1,
+    cam: { look: [0, tall * 0.5 - (slim ? 0.45 : 0.1) + (o.parks ? 0.55 : 0), 0], a: -0.16, up: 0.14, wide: n * step + 0.9, tall: tall + 3.4 + (o.parks ? (slim ? 1.7 : 1) : 0), sway: 0.14 },
     build(T, { ease, clamp, lam, flat }) {
       const tags = [], out = rows.map((row, ri) => {
         const g = new T.Group(), base = new T.Mesh(new T.BoxGeometry(n * step + 0.5, 0.16, 2.6), lam("#a9683f")); base.position.y = 0.05; g.add(base);
@@ -25,7 +25,7 @@ export function towers(host, rows, o) {
             z.now = (q.act || 0) * (1 - (1 - b) ** 1.6); const sh = Math.max(0.001, z.now * UP); col.scale.y = sh; col.position.y = H + sh / 2; solid.visible = z.now > 0.2; seams.forEach(([s, w]) => { s.visible = z.now > w; });
             z.m = m; z.x = X(q.from + (q.to - q.from) * m); c.position.set(z.x, 0, q.from === q.to ? 0 : Math.sin(Math.PI * m) * (q.to < q.from ? 1.5 : -1.5)); z.h = H + Math.max(sh, fh, band && t > T0 * 0.6 ? q.r80[1] * UP : 0); z.t = t;
           };
-          tags.push({ row: ri, below: true, get low() { return slim && n < 8 ? 21 * ((q.from % 2) * (1 - z.m) + (q.to % 2) * z.m) : 0; }, href: q.href, tap: o.onPick && (() => choose(z)), on: () => q.id != null && q.id === sel, cls: "nm", html: q.name, at: () => [z.x, 0.02, c.position.z + 1.25] });
+          tags.push({ row: ri, below: true, get low() { return (slim || rows.length > 1) && n < 8 ? 21 * ((q.from % 2) * (1 - z.m) + (q.to % 2) * z.m) : 0; }, href: q.href, tap: o.onPick && (() => choose(z)), on: () => q.id != null && q.id === sel, cls: "nm", html: q.name, at: () => [z.x, 0.02, c.position.z + 1.25] });
           tags.push({ row: ri, cls: `vl${q.cls ? ` ${q.cls}` : ""}`, html: "<b></b>", at: t => (t < T0 * 0.5 || (t > T1 && t < T2 && q.from !== q.to) ? null : [z.x, z.h + 0.12, c.position.z]), text: t => (q.act == null || t < T0 ? o.num(q.med) : o.num(z.now)) + (t >= dur - 0.05 && q.top ? ` ${q.top}` : "") });
         } return g;
       });

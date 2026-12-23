@@ -43,10 +43,11 @@ function strip(pool, r, kind) {
 // ---------- the columns in 3D ----------
 const TEAM_C = { "阪神": "#f0c419", "DeNA": "#2f8fe0", "巨人": "#f07a1a", "中日": "#3d66d8", "広島": "#dc3038", "ヤクルト": "#35a866", "ソフトバンク": "#e8cf4a", "日本ハム": "#4b93cf", "オリックス": "#6677c9", "楽天": "#b13a4e", "西武": "#4470c4", "ロッテ": "#a3abba" };
 /* rows of columns; without WebGL the charts below say the same. */
-async function stage(host, rows, say, tube, pick) { // two rows = the two leagues
+async function stage(host, rows, say, tube, pick, homes) { // two rows = the two leagues; each stands in the ballpark of its first club, or of the club that is chosen
   const x = X(), alive = host.closest("article"), key = `<p class="key small"><span><i class="k col"></i>${esc(x.k3[0])}</span><span><i class="k tube"></i>${esc(tube || x.k3[1])}</span>${rows.flat().some(q => q.r80) ? `<span><i class="k ring"></i>${esc(x.key_80p)}</span>` : ""}${rows.flat().some(q => q.cls === "miss") ? `<span class="hot">${esc(x.key_out)}</span>` : ""}</p>`;
   host.insertAdjacentHTML("afterend", rows.flat().some(q => q.act != null) ? key : key.replace(/<span>.*?<\/span>/, ""));
-  try { const m = await import("./towers.js"); if (alive.isConnected) m.towers(host, rows, { text: x.ui3, say, sel: pick && pick.sel, onPick: pick && pick.on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; }
+  try { const [m, parks] = await Promise.all([import("./towers.js"), homesOf(homes || rows.map(r => r.find(q => q.to === 0).id))]); if (!alive.isConnected) return;
+    const on = pick && (id => { pick.on(id); homesOf([id]).then(([f]) => { if (f && P.picked() === id) P.park(rows.findIndex(r => r.some(q => q.id === id)), f); }); }), P = m.towers(host, rows, { parks, text: x.ui3, say, sel: pick && pick.sel, onPick: on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; }
 }
 /* a league: first in the order of the forecast, at the end in the order of the season */
 function league3(teams, res) {
@@ -130,7 +131,7 @@ function pageTeam(h, arg) {
     ${miss.length ? `<details><summary>${esc(x.miss_pl(miss.length))}</summary><p class="ink2 small">${esc(x.miss_pl_n)}</p><p>${miss.map(m => `${esc(m.name)}<span class="muted small">（${esc(x.kind[m.kind === "foreign" ? "foreign" : "rookie"])}）</span>`).join(LANG === "ja" ? "、" : ", ")}</p></details>` : ""}`;
   const ys = line.slice().reverse().map((p, i) => ({ name: String(p.y), color: TEAM_C[t], med: p.q.pred, r80: p.real ? p.real.r80 : null, act: p.q.W, from: i, to: i, href: `#past/${p.y}`, top: p.q.rank === 1 ? "🏆" : "", cls: p.real && !L.within(p.real.W, p.real.r80) ? "miss" : "" }));
   if (!res) ys.push({ name: String(D.year), color: TEAM_C[t], med: f.med, r80: f.r80, act: null, from: ys.length, to: ys.length, href: "#result", top: "", cls: "" });
-  stage(h.querySelector(".stage3"), [ys], x.say3);
+  stage(h.querySelector(".stage3"), [ys], x.say3, "", null, [t]);
 }
 
 // ---------- players ----------
