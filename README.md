@@ -8,6 +8,10 @@
 
 ![サイトの画面（2026 年の答え合わせ → 球団のページ → 選手の予想 → 過去の年）](docs/images/app_tour.gif)
 
+**12 球団の本物の本拠地**：3D の舞台は、選んだ球団の本拠地とまわりの街です。黒土の甲子園、新幹線の見えるマツダスタジアム、切妻屋根とガラスの壁のエスコンフィールドなど。フェンスの距離と高さは公表の数字（2026 年）、建物・線路・海の場所は地図の通りで、客席・色・屋根・ビジョンは実物に似せて描いた絵です（[作り方](parks_build/README.md)）。
+
+![12 球団の本拠地を本塁の後ろから見たところ](docs/images/ballparks.png)
+
 **2026 年の答え合わせ（チーム）**：勝ち数の予想の外れ幅は平均 5.833 勝で、「全球団に前年の平均勝ち数」や「前年と同じ勝ち数」といった単純な予想よりは当たりましたが、前年の得失点から計算する簡単な式（ピタゴラス勝率、外れ幅 5.818 勝）にはわずかに及びませんでした。また、予想の「80% の確率でこの範囲」の幅に実際に入ったのは 12 球団中 6 球団だけで、**予想の幅が狭すぎた** ことが分かりました（詳しくは[判定](data/backtest/2026_team_result.md)、シーズン中の推移は[アニメーション](data/backtest/team_race_2026.gif)）。
 
 ![2026 年：開幕前の予想と実際の勝数](docs/images/team_wins_2026.png)
@@ -438,6 +442,7 @@ curl http://localhost:8000/predict/hitter/牧
 
 **このプロジェクトのNPBデータは以下のサイトから取得しています：**
 
+- 球場のまわりの建物・線路・海: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（[ODbL](https://opendatacommons.org/licenses/odbl/)）
 - [プロ野球データFreak](https://baseball-data.com) — NPB選手成績・生年月日（2015-2025）
 - [日本野球機構 NPB](https://npb.jp) — 詳細打撃成績（2B/3B/SF、wOBA/wRC+算出用）
 
