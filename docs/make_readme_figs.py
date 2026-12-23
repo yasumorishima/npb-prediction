@@ -10,7 +10,7 @@ are recomputed and checked against T5_k_inside_80 / _95 of the json.
 
     python docs/make_readme_figs.py --app-gif <frame dir>
 
-also joins the four screenshots taken by docs/app_gif.js (the public site)
+also joins the frames taken by docs/app_gif.js (the public site)
 into docs/images/app_tour.gif.
 """
 import sys
@@ -82,9 +82,11 @@ print("wrote", OUT, k)
 if "--app-gif" in sys.argv:
     from PIL import Image
     frames_dir = Path(sys.argv[sys.argv.index("--app-gif") + 1])
-    shots = [Image.open(frames_dir / f"app_{i}.png").convert("RGB") for i in range(4)]
-    shots = [im.resize((960, round(im.height * 960 / im.width)), Image.LANCZOS) for im in shots]
-    pal = [im.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE) for im in shots]
+    files = sorted(frames_dir.glob("app_*.png"))
+    last = {f.name[:5]: f for f in files}                       # the last frame of each page is held
+    shots = [Image.open(f).convert("RGB") for f in files]
+    shots = [im.resize((800, round(im.height * 800 / im.width)), Image.LANCZOS) for im in shots]
+    pal = [im.quantize(colors=112, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for im in shots]
     gif = ROOT / "docs" / "images" / "app_tour.gif"
-    pal[0].save(gif, save_all=True, append_images=pal[1:], duration=[2500, 3500, 3500, 3500], loop=0, optimize=True)
+    pal[0].save(gif, save_all=True, append_images=pal[1:], duration=[3200 if f in last.values() else 140 for f in files], loop=0, optimize=True)
     print("wrote", gif, gif.stat().st_size)
