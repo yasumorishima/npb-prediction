@@ -1,0 +1,33 @@
+/* Wins as columns: the glass tube is the forecast, the gold collar its 80% range, the solid column the result.
+ * items: [{name, color, med, r80 | null, act | null, from, to, href, top}] per row; from / to = place in the row before and after. */
+import { open } from "./stand.js";
+const UP = 0.1, STEP = 1.95; // one win = 0.1; distance between columns
+export function towers(host, rows, o) {
+  const n = Math.max(...rows.map(r => r.length)), done = rows.flat().some(q => q.act != null), slim = host.clientWidth < 520, T0 = 1.3, T1 = done ? 4.6 : T0, moves = rows.flat().some(q => q.from !== q.to), T2 = moves ? T1 + 1.5 : T1, dur = T2 + 0.3, tall = Math.max(...rows.flat().flatMap(q => [q.act || 0, q.med || 0, q.r80 ? q.r80[1] : 0])) * UP;
+  const step = STEP, X = k => (k - (n - 1) / 2) * step;
+  return open(host, {
+    dur, text: o.text, say: t => (t < T0 ? o.say[0] : done && t < T1 ? o.say[1] : moves && t < dur - 0.02 ? o.say[2] : ""), names: o.names, across: slim ? 1 : rows.length, aspect: slim ? (n > 7 ? 1.05 : 1.12) / rows.length : rows.length > 1 ? 2.15 : 2.1,
+    cam: { look: [0, tall * 0.5 - (slim ? 0.45 : 0.1), 0], a: -0.16, up: 0.14, wide: n * step + 0.9, tall: tall + 3.4, sway: 0.14 },
+    build(T, { ease, clamp, lam, flat }) {
+      const tags = [], all = [], out = rows.map((row, ri) => {
+        const g = new T.Group(), base = new T.Mesh(new T.BoxGeometry(n * step + 0.5, 0.16, 2.6), lam("#a9683f")); base.position.y = 0.05; g.add(base);
+        for (const q of row) {
+          const c = new T.Group(), R = 0.6, H = 0.13; g.add(c);
+          const disc = new T.Mesh(new T.CylinderGeometry(0.88, 0.88, 0.06, 36), lam("#e8e4da")); disc.position.y = H; c.add(disc);
+          const solid = new T.Group(); c.add(solid); const col = new T.Mesh(new T.CylinderGeometry(R, R, 1, 36), lam(q.color)); solid.add(col); const seams = []; for (let w = 10; w < 100; w += 10) { const m = new T.Mesh(new T.TorusGeometry(R + 0.005, 0.022, 6, 40), flat("#ffffff", { transparent: true, opacity: 0.5 })); m.rotation.x = Math.PI / 2; m.position.y = H + w * UP; c.add(m); seams.push([m, w]); }
+          const glass = new T.Mesh(new T.CylinderGeometry(0.74, 0.74, 1, 36, 1, true), flat("#dfe9ff", { transparent: true, opacity: 0.17, side: T.DoubleSide, depthWrite: false })), rim = new T.Mesh(new T.TorusGeometry(0.74, 0.05, 8, 44), flat("#ffffff")); rim.rotation.x = Math.PI / 2; if (q.med != null) c.add(glass, rim);
+          let band = null; if (q.r80) { const h = (q.r80[1] - q.r80[0]) * UP; band = new T.Mesh(new T.CylinderGeometry(0.84, 0.84, h, 40, 1, true), flat("#ffc857", { transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false })); band.position.y = H + (q.r80[0] + q.r80[1]) / 2 * UP; c.add(band); }
+          const z = { q, c, now: 0, x: 0, h: 0 }; all.push(z);
+          z.at = t => {
+            const a = ease(t / (T0 * 0.8)), b = q.act == null ? 0 : clamp((t - T0) / (T1 - T0 - 0.3), 0, 1), m = T2 > T1 ? ease((t - T1) / (T2 - T1)) : 1, fh = Math.max(0.02, (q.med || 0) * UP * a); glass.scale.y = fh; glass.position.y = H + fh / 2; rim.position.y = H + fh; if (band) band.material.opacity = 0.42 * clamp((t - T0 * 0.6) / 0.5, 0, 1);
+            z.now = (q.act || 0) * (1 - (1 - b) ** 1.6); const sh = Math.max(0.001, z.now * UP); col.scale.y = sh; col.position.y = H + sh / 2; solid.visible = z.now > 0.2; seams.forEach(([s, w]) => { s.visible = z.now > w; });
+            z.x = X(q.from + (q.to - q.from) * m); c.position.set(z.x, 0, q.from === q.to ? 0 : Math.sin(Math.PI * m) * (q.to < q.from ? 1.5 : -1.5)); z.h = H + Math.max(sh, fh, band && t > T0 * 0.6 ? q.r80[1] * UP : 0); z.t = t;
+          };
+          tags.push({ row: ri, below: true, low: slim && n < 8 ? (q.to % 2) * 19 : 0, href: q.href, cls: "nm", html: q.name, at: () => [z.x, 0.02, c.position.z + 1.25] });
+          tags.push({ row: ri, cls: `vl${q.cls ? ` ${q.cls}` : ""}`, html: "<b></b>", at: t => (t < T0 * 0.5 ? null : [z.x, z.h + 0.12, c.position.z]), text: t => (q.act == null || t < T0 ? o.num(q.med) : o.num(z.now)) + (t >= dur - 0.05 && q.top ? ` ${q.top}` : "") });
+        } return g;
+      });
+      return { rows: out, tags, all, at: t => all.forEach(z => z.at(t)) };
+    },
+  });
+}

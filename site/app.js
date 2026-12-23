@@ -40,6 +40,20 @@ function strip(pool, r, kind) {
     <div class="ends small muted"><span>${f(ends[0])}</span><span>${f(ends[1])}</span></div>`;
 }
 
+// ---------- the columns in 3D ----------
+const TEAM_C = { "阪神": "#f0c419", "DeNA": "#2f8fe0", "巨人": "#f07a1a", "中日": "#3d66d8", "広島": "#dc3038", "ヤクルト": "#35a866", "ソフトバンク": "#e8cf4a", "日本ハム": "#4b93cf", "オリックス": "#6677c9", "楽天": "#b13a4e", "西武": "#4470c4", "ロッテ": "#a3abba" };
+/* rows of columns; without WebGL the charts below say the same. */
+async function stage(host, rows, say, tube) { // two rows = the two leagues
+  const x = X(), alive = host.closest("article"), key = `<p class="key small"><span><i class="k col"></i>${esc(x.k3[0])}</span><span><i class="k tube"></i>${esc(tube || x.k3[1])}</span>${rows.flat().some(q => q.r80) ? `<span><i class="k ring"></i>${esc(x.key_80)}</span>` : ""}</p>`;
+  host.insertAdjacentHTML("afterend", rows.flat().some(q => q.act != null) ? key : key.replace(/<span>.*?<\/span>/, ""));
+  try { const m = await import("./towers.js"); if (alive.isConnected) m.towers(host, rows, { text: x.ui3, say, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; }
+}
+/* a league: first in the order of the forecast, at the end in the order of the season */
+function league3(teams, res) {
+  const f = teams.slice().sort((a, b) => b.med - a.med), to = res ? teams.slice().sort((a, b) => a.rank - b.rank) : f;
+  return f.map((t, i) => ({ name: esc(tn(t.team)), color: TEAM_C[t.team], med: t.med, r80: t.r80 || null, act: res ? t.W : null, from: i, to: to.indexOf(t), href: `#team/${encodeURIComponent(t.team)}`, top: res && t.rank === 1 ? "🏆" : "", cls: res && t.r80 && !L.within(t.W, t.r80) ? "miss" : "" }));
+}
+
 // ---------- the season ----------
 function teamRows(teams, res) {
   return teams.map(t => {
@@ -56,13 +70,15 @@ function pageResult(h, arg) {
   const x = X(), y = D.results[arg] ? +arg : D.year, res = D.results[y];
   if (!res) {
     const prev = Object.keys(D.results).sort().pop();
-    h.innerHTML = `<h1>${esc(x.f_h(y))}</h1><p class="lead">${esc(x.f_lead)}</p>${prev ? `<p>${link(`#result/${prev}`, x.f_prev(prev))}</p>` : ""}
+    h.innerHTML = `<h1>${esc(x.f_h(y))}</h1><p class="lead">${esc(x.f_lead)}</p><div class="stage3"></div>${prev ? `<p>${link(`#result/${prev}`, x.f_prev(prev))}</p>` : ""}
       <section><h2>${esc(x.chart_f)}</h2>${key(false, x.key_med, true)}${leagues(D.forecast, false)}<p class="muted small">${esc(x.chart_nf)}</p></section>`;
+    stage(h.querySelector(".stage3"), L.LGS.map(l => league3(D.forecast.filter(t => t.lg === l), false)), x.say3);
     return;
   }
   const v = L.verdict(res), m = res.mae, two = f1(m.model), champ = L.LGS.map(l => { const c = v.lg[l]; return c.champ.team === c.fav.team ? x.c1_t(tn(c.champ.team), pct(c.champ.p1)) : x.c1_miss(tn(c.champ.team), pct(c.champ.p1), tn(c.fav.team)); });
   const why = v.beats.length === 3 ? x.c2_none : !v.beats.includes("pyth") ? x.c2_pyth(f1(m.pyth)) : x.c2_other;
-  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${esc(x.r_lead(y))}</p>
+  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${esc(x.r_plain[v.champHits])}</p>
+    <div class="stage3"></div>
     <div class="three">
       <div class="card ans"><h2>${esc(x.c1_h)}</h2><p class="big">${esc(x.c1[v.champHits])}</p><ul>${champ.map(c => `<li>${esc(c)}</li>`).join("")}</ul>${Math.max(...L.LGS.map(l => v.lg[l].fav.p1)) < 0.5 ? `<p class="ink2 small">${esc(x.c1_low)}</p>` : ""}</div>
       <div class="card ans"><h2>${esc(x.c2_h)}</h2><p class="big">${esc(x.c2(two))}</p><p>${esc(why)}</p></div>
@@ -74,6 +90,7 @@ function pageResult(h, arg) {
     <section><h2>${esc(x.last_h)}</h2><div class="card"><p><b>${esc(x.last[v.lastHits])}</b></p>${L.LGS.map(l => { const c = v.lg[l]; return `<p>${esc(x.last_t(x.lg[l], tn(c.worst.team), pct(c.worst.p6), tn(c.last.team), pct(c.last.p6)))}</p>`; }).join("")}</div></section></div>
     ${y === 2026 ? `<section><h2>${esc(x.pl_h)}</h2><p>${esc(x.pl_t)}</p><p>${link("#players", x.pl_go)}　${link(`${GH}#予測精度ベイズ統合の効果`, x.pl_l)}</p></section>` : ""}
     <p class="ink2 small rule">${esc(x.reg)} ${link(`${GH}/blob/main/data/backtest/${y}_team_result.md`, x.reg_l)}</p>`;
+  stage(h.querySelector(".stage3"), L.LGS.map(l => league3(res.teams.filter(t => t.lg === l), true)), x.say3);
 }
 
 // ---------- a team ----------
@@ -92,12 +109,16 @@ function pageTeam(h, arg) {
   const miss = D.missing[t];
   h.innerHTML = `${chips}<h1>${esc(tn(t))}</h1>
     <p class="lead">${esc(r ? x.t_res(D.year, f1(f.med), r.W, r.rank) : x.t_for(D.year, f1(f.med), r80[0], r80[1]))}${r ? `${LANG === "en" ? " " : ""}${esc(L.within(r.W, r.r80) ? x.t_in : x.t_out(r80[0], r80[1]))}` : ""}</p>
+    <div class="stage3"></div>
     <section><h2>${esc(x.prob_h)}</h2><div class="three">${[f.p1, f.p3, f.p6].map((p, i) => `<div class="card pb"><span>${esc(x.prob[i])}</span><span class="big">${esc(pct(p))}</span><i><b style="width:${(100 * p).toFixed(1)}%"></b></i>${r ? `<span class="${happened[i] ? "yes" : "muted"} small">${esc(happened[i] ? x.yes : x.no)}</span>` : ""}</div>`).join("")}</div></section>
     <section><h2>${esc(x.t_hist)}</h2><div class="card">${key(true, x.key_med, line.some(p => p.real))}${ranges(line.map(p => ({ html: `<b>${p.y}</b>`, r80: p.real && p.real.r80, r95: p.real && p.real.r95, med: p.q.pred, act: p.q.W, note: `<b>${esc(x.wins(p.q.W))}</b> <span class="muted">${esc(sg(p.q.W - p.q.pred))}</span>` })), dom)}<p class="muted small">${esc(x.t_hist_n)}</p></div>
     <details><summary>${esc(x.t_table)}</summary><div class="wide"><table class="t"><thead><tr>${["year", "rank", "wl", "pred", "diff", "rs", "ra", "pyth"].map(k => `<th>${esc(x.th[k])}</th>`).join("")}</tr></thead><tbody>${past.map(p => `<tr><td>${p.y}</td><td>${p.q.rank}</td><td>${p.q.W}–${p.q.L}</td><td>${p.q.pred == null ? "–" : f1(p.q.pred)}</td><td>${p.q.pred == null ? "–" : esc(sg(p.q.W - p.q.pred))}</td><td>${p.q.rs == null ? "–" : p.q.rs}</td><td>${p.q.ra == null ? "–" : p.q.ra}</td><td>${p.q.pyth == null ? "–" : f1(p.q.pyth)}</td></tr>`).join("")}</tbody></table></div></details></section>
     <section><h2>${esc(x.t_bat(D.year))}</h2>${mini("h", ["main", "AVG", "HR", "RBI", "PA"], "PA")}<p>${link(`#players/bat?team=${encodeURIComponent(t)}`, x.t_all)}</p></section>
     <section><h2>${esc(x.t_pit(D.year))}</h2>${mini("p", ["main", "SO", "WHIP", "IP"], "IP")}<p>${link(`#players/pit?team=${encodeURIComponent(t)}`, `${x.t_all}（${x.seg.pit}）`)}　${link(`#players/rel?team=${encodeURIComponent(t)}`, `${x.t_all}（${x.seg.rel}）`)}</p></section>
     ${miss.length ? `<details><summary>${esc(x.miss_pl(miss.length))}</summary><p class="ink2 small">${esc(x.miss_pl_n)}</p><p>${miss.map(m => `${esc(m.name)}<span class="muted small">（${esc(x.kind[m.kind === "foreign" ? "foreign" : "rookie"])}）</span>`).join(LANG === "ja" ? "、" : ", ")}</p></details>` : ""}`;
+  const ys = line.slice().reverse().map((p, i) => ({ name: String(p.y), color: TEAM_C[t], med: p.q.pred, r80: p.real ? p.real.r80 : null, act: p.q.W, from: i, to: i, href: `#past/${p.y}`, top: p.q.rank === 1 ? "🏆" : "", cls: p.real && !L.within(p.real.W, p.real.r80) ? "miss" : "" }));
+  if (!res) ys.push({ name: String(D.year), color: TEAM_C[t], med: f.med, r80: f.r80, act: null, from: ys.length, to: ys.length, href: "#result", top: "", cls: "" });
+  stage(h.querySelector(".stage3"), [ys], x.say3);
 }
 
 // ---------- players ----------
@@ -164,8 +185,9 @@ function pagePast(h, arg) {
   const all = ys.map(q => ({ q, v: L.seasonMiss(D.results[q] ? D.results[q].teams.map(t => ({ W: t.W, pred: t.med })) : D.hist[q]) })).filter(r => r.v != null);
   h.innerHTML = `<h1>${esc(x.past_h)}</h1><div class="chips">${ys.slice().reverse().map(q => link(`#past/${q}`, q, q === y ? "b on" : "b")).join("")}</div>
     <p class="lead">${esc(m == null ? x.past_p(y) : x.past_m(y, f1(m)))}</p>${m == null ? "" : `<p class="ink2 small">${esc(res ? x.past_real(y) : x.past_n)}</p>`}
-    <section>${key(true, m == null ? x.past_key : x.key_med, !!res)}<div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(x.lg[l])}</h3>${ranges(rows.filter(r => r.lg === l).map(r => ({ html: `<b class="rk">${r.rank}</b>${tlink(r.team)}`, r80: r.r80, r95: r.r95, med: val(r), act: r.W, note: `<b>${esc(x.wins(r.W))}</b> <span class="muted">${esc(sg(r.W - val(r)))}</span>` })), dom)}</div>`).join("")}</div></section>
+    <div class="stage3"></div><section>${key(true, m == null ? x.past_key : x.key_med, !!res)}<div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(x.lg[l])}</h3>${ranges(rows.filter(r => r.lg === l).map(r => ({ html: `<b class="rk">${r.rank}</b>${tlink(r.team)}`, r80: r.r80, r95: r.r95, med: val(r), act: r.W, note: `<b>${esc(x.wins(r.W))}</b> <span class="muted">${esc(sg(r.W - val(r)))}</span>` })), dom)}</div>`).join("")}</div></section>
     <section><h2>${esc(x.past_all)}</h2><div class="card">${bars(all.map(r => ({ html: link(`#past/${r.q}`, r.q), v: r.v, on: r.q === y })), f1)}<p class="muted small">${esc(x.past_all_n)}${LANG === "en" ? " " : ""}${esc(Object.keys(D.results).map(q => x.past_real(q)).join(" "))}</p></div></section>`;
+  stage(h.querySelector(".stage3"), L.LGS.map(l => league3(rows.filter(r => r.lg === l).map(r => ({ ...r, med: val(r) })), true)), m == null ? [x.say3p, x.say3[1], x.say3[2]] : x.say3, m == null ? x.say3p : "");
 }
 function pageHow(h) {
   const x = X();
