@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const dir = process.argv[2], base = (process.argv[3] || 'https://yasumorishima.github.io/npb-prediction/').replace(/#.*$/, '');
 (async () => {
-  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1000, height: 700 } });
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1000, height: 700 }, colorScheme: 'dark' });
   const pages = [['#result', 22], ['#team/阪神', 1], ['#players/bat', 0], ['#past/2023', 1]];
   for (let i = 0; i < pages.length; i++) {
     const [hash, n] = pages[i]; await p.goto(base + hash); await p.reload(); await p.waitForSelector('h1');
