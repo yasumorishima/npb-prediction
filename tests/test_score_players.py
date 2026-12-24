@@ -18,7 +18,7 @@ SPEC = [("hitter", "OPS", 0.6619, 400.0), ("pitcher", "ERA", 2.7317, 80.0)]
 def made(role, st, floor, n, err=0.0):
     """全員が『予測 + err』だった年と、平均がちょうど床になる前の年。"""
     f = pd.read_csv(ROOT / f"data/projections/bayes_{role}s_2026.csv", encoding="utf-8-sig")
-    now = pd.DataFrame({"player": f["player"], "team": f["team"], "key": f["player"].map(Q._fuzzy), "n": n, st: f[f"bayes_{st}"] + err})
+    now = pd.DataFrame({"player": f["player"], "team": f["team"], "key": f["player"].map(Q.key), "n": n, st: f[f"bayes_{st}"] + err})
     return f, now, now.assign(**{st: floor})
 
 
