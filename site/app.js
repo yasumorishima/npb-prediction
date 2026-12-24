@@ -58,7 +58,7 @@ function league3(teams, res) {
 
 // ---------- the season ----------
 /* A plain card: hit, half, miss. */
-const sum = (k, t, big, lines) => `<div class="card sum k${k}"><h3>${esc(t)}</h3><p class="big">${esc(big)}</p>${lines.map(l => `<p>${esc(l)}</p>`).join("")}</div>`;
+const sum = (k, t, big, lines, more = "") => `<div class="card sum k${k}"><h3>${esc(t)}</h3><p class="big">${esc(big)}</p>${lines.map(l => `<p>${esc(l)}</p>`).join("")}${more}</div>`;
 function teamRows(teams, res) {
   return teams.map(t => {
     const out = res && !L.within(t.W, t.r80), hi = res && t.W > t.r80[1];
@@ -86,7 +86,7 @@ function pageResult(h, arg) {
     <p class="tell" id="tell" aria-live="polite"></p>
     <h2>${esc(x.sum_h)}</h2>
     <div class="three">
-      ${sum(v.champHits, x.s1_h, x.s1[v.champHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.fav.team), tn(c.champ.team), c.champ.team === c.fav.team); }))}
+      ${sum(v.champHits, x.s1_h, x.s1[v.champHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.fav.team), tn(c.champ.team), c.champ.team === c.fav.team); }), y === 2026 ? `<p class="small" id="left">${esc(x.s1_left)} ${link("#how", x.s1_left_go)}</p>` : "")}
       ${sum(v.beats.length === 3 ? 2 : 1, x.s2_h, x.s2(Math.round(m.model)), [x.s2_t, v.beats.length === 3 ? x.s2_ok : v.beats.includes("pyth") ? x.c2_other : x.s2_no])}
       ${sum(v.lastHits, x.s3_h, x.s3[v.lastHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.worst.team), tn(c.last.team), c.last.team === c.worst.team); }))}
     </div>
