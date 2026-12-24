@@ -50,6 +50,10 @@ SIGMA_ERA = 0.78            # per-player ERA sigma
 # RS calibration: K_HIT = NPB_HIST_RS / avg(OPS×PA)
 K_HIT = 0.1499
 
+# From past seasons only, 2018-2025 (research/team_backtest/RESULTS.md); used by the next forecast, not by the frozen ones
+RUNS_EXP = 2.02             # runs ∝ (team OPS / average)^RUNS_EXP
+TEAM_NOISE_SD = 5.7         # wins that the players' forecasts leave open
+
 # ── League structure ─────────────────────────────────────────────────────────
 LEAGUES: dict[str, list[str]] = {
     "CL": ["阪神", "広島", "DeNA", "巨人", "中日", "ヤクルト"],
@@ -355,7 +359,7 @@ def main(n_sim: int = N_SIM) -> None:
     # シミュレーション実行
     print(f"\n{n_sim:,} simulations...")
     wins_sim = simulate(hitters, pitchers, foreign_h, foreign_p,
-                        n_sim=n_sim, park_factors=park_factors)
+                        n_sim=n_sim, park_factors=park_factors, runs_exp=RUNS_EXP, noise_sd=TEAM_NOISE_SD)
     _log_elapsed("monte_carlo_sim", t0)
 
     results = compute_probabilities(wins_sim)

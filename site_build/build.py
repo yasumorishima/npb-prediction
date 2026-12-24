@@ -96,7 +96,10 @@ def season_why(year: int, root: Path = ROOT) -> dict | None:
     d = root / "research" / f"team_{year}"
     if not (d / f"why_{year}.json").exists():
         return None
+    q = json.loads((root / "research/team_backtest/result.json").read_text(encoding="utf-8"))
+    old, new = q["width"]["S0_W0"], q["width"][f"{q['adopted_centre']}_{q['adopted_width']}"]
     return {**json.loads((d / f"why_{year}.json").read_text(encoding="utf-8")),
+            "past": {"n": q["n"], "mae": [q["mae"]["S0"], q["mae"][q["adopted_centre"]]], "reading": q["reading"], "n_w": old["n"], "in80": [old["k80"], new["k80"]], "half": [old["len80"] / 2, new["len80"] / 2]},
             "per_ops": json.loads((d / "audit" / "runs_per_ops.json").read_text())["runs_per_ops"]}
 
 

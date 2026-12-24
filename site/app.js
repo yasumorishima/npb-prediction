@@ -83,7 +83,10 @@ function fixSection(res) {
       <div class="card"><h3>${esc(z.m3_h)}</h3>${rail([[z.m3_a, 45 * W.per_ops, "on", z.m3_v(Math.round(10 * W.per_ops))], [z.m3_b, 45, "", z.m3_v(10)]])}<p>${esc(z.m3_t)}</p></div></div>
     <h3 class="gap">${esc(z.c_h)}</h3><p class="small ink2">${esc(z.c_n)}</p><p class="key small"><span><i class="k old"></i>${esc(z.k_old)}</span><span><i class="k med"></i>${esc(z.k_new)}</span><span><i class="k act"></i>${esc(X().key_act)}</span></p>
     <div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(X().lg[l])}</h3><div class="rg">${axis}${res.teams.filter(t => t.lg === l).sort((a, b) => T[b.team].fixed.med - T[a.team].fixed.med || T[b.team].fixed.p1 - T[a.team].fixed.p1).map(row).join("")}</div></div>`).join("")}</div>
-    <div class="two gap">${L.LGS.map(balls).join("")}</div><p class="small ink2">${esc(z.ten_n)}</p><p class="alert">${esc(z.sorry)} ${link("#team/中日", z.sorry_go)}</p><p class="small ink2">${esc(z.f_note)}</p></section>`;
+    <div class="two gap">${L.LGS.map(balls).join("")}</div><p class="small ink2">${esc(z.ten_n)}</p><p class="alert">${esc(z.sorry)} ${link("#team/中日", z.sorry_go)}</p><p class="small ink2">${esc(z.f_note)}</p>
+    <h3 class="gap">${esc(z.n_h)}</h3><p>${esc(z.n_lead(W.past.n))}</p>
+    <div class="two nxt"><div class="card"><h3>${esc(z.n1_h)}</h3><div class="ten">${[0, 1].map(i => `<div><span>${esc(z.n_k[i])}</span><i aria-hidden="true">${Array.from({ length: 10 }, (_, k) => `<b style="background:linear-gradient(90deg, var(--fore) ${Math.round(100 * Math.min(1, Math.max(0, 10 * W.past.in80[i] / W.past.n_w - k)))}%, transparent 0)"></b>`).join("")}</i><strong>${esc(z.n1_v(W.past.in80[i], W.past.n_w))}</strong></div>`).join("")}</div><p>${esc(z.n1_t(W.past.half.map(f0)))}</p></div>
+      <div class="card"><h3>${esc(z.n2_h)}</h3>${rail([0, 1].map(i => [z.n_k[i], 11 * W.past.mae[i], i ? "on" : "", X().wins(W.past.mae[i].toFixed(1))]))}<p>${esc(W.past.reading === "better" ? z.n2_yes : z.n2_t)}</p></div></div></section>`;
 }
 
 // ---------- the columns in 3D ----------
