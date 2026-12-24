@@ -1,0 +1,8 @@
+53bb6eace7a9b392eb2cd19b58ed03f7  research/team_backtest/backtest.py
+15129617c1f35685ca90ca5c6ac23263  research/team_backtest/PREREG.md
+d3847d56237c3f65ceda67fad8119681  team_simulation.py
+15d5cfe894716ca7ae1f21940885f8d6  marcel_projection.py
+b2c2d41aaeb1674ec147e4fb2088b78c  config.py
+30245dde214afe8429b20b4e3a45ec89  roster_current.py
+e1badf256bc6f87aa3b90efa9d14d293  data/raw/npb_standings_2015_2025.csv
+3106d00e23a02db4e1834cdf70371d5f  data/projections/npb_park_factors.csv
