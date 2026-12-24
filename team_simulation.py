@@ -150,8 +150,14 @@ def simulate(
     n_sim: int = N_SIM,
     seed: int = 42,
     park_factors: dict[str, float] | None = None,
+    runs_exp: float = 1.0,
+    noise_sd: float = 0.0,
 ) -> dict[str, np.ndarray]:
     """Run Monte Carlo simulation.
+
+    runs_exp: 得点はチームOPS（リーグ平均との比）の何乗か。1 = 凍結した予測の計算。
+    noise_sd: 選手の予測の幅では説明できない、球団の勝ち数のぶれ（勝）。0 = 凍結した予測の計算。
+    どちらも research/team_backtest/ で過去の年だけから決める。
 
     ベイズ予測がある選手はbayes_OPS/bayes_ERAを中心にサンプリング。
     外国人選手はforeign CSVのbayes_OPS/bayes_ERAを使用（PA/IPは推定値）。
@@ -249,6 +255,10 @@ def simulate(
 
         ra_raw[team] = ra
 
+    if runs_exp != 1.0:
+        mean_rs = np.stack(list(rs_raw.values())).mean(axis=0)
+        rs_raw = {t: mean_rs * np.power(np.clip(v, 1.0, None) / mean_rs, runs_exp) for t, v in rs_raw.items()}
+
     # パークファクター補正
     if park_factors:
         for team in list(rs_raw.keys()):
@@ -275,6 +285,8 @@ def simulate(
         ra_exp = np.power(np.clip(ra, 1.0, None), NPB_PYTH_EXP)
         wpct = rs_exp / (rs_exp + ra_exp)
         wins_sim[team] = wpct * NPB_GAMES
+        if noise_sd > 0:
+            wins_sim[team] = np.clip(wins_sim[team] + rng.normal(0, noise_sd, n_sim), 0, NPB_GAMES)
 
     return wins_sim
 
