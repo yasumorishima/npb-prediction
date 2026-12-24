@@ -104,27 +104,41 @@ def load_park_factors() -> dict[str, float]:
     return dict(zip(latest["team"], latest["PF_5yr"]))
 
 
-def normalize_pa(hitters: pd.DataFrame) -> pd.DataFrame:
-    """Scale each team's total projected PA to NPB_TARGET_PA."""
+def foreign_pa(ops: float) -> int:
+    """外国人のPA推定: 1軍定着なら300PA、それ以外100PA"""
+    return 300 if ops >= 0.680 else 100
+
+
+def foreign_ip(era: float) -> int:
+    return 80 if era <= 4.0 else 40
+
+
+def normalize_pa(hitters: pd.DataFrame, foreign: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Scale each team's total projected PA to NPB_TARGET_PA.
+
+    foreign: 来日1年目の打者。simulate() が別に足すので、その分を先に引いて合計を揃える。
+    渡さないと球団の合計が 5,300 を超える（凍結した 2026 年の予測はこの形・why.py 参照）。"""
+    used = {} if foreign is None or foreign.empty else foreign.bayes_OPS.map(foreign_pa).groupby(foreign.team).sum().to_dict()
     hitters = hitters.copy()
     hitters["PA"] = hitters["PA"].astype(float)
     for team in hitters["team"].unique():
         mask = hitters["team"] == team
         total_pa = hitters.loc[mask, "PA"].sum()
         if total_pa > 0:
-            hitters.loc[mask, "PA"] *= NPB_TARGET_PA / total_pa
+            hitters.loc[mask, "PA"] *= (NPB_TARGET_PA - used.get(team, 0)) / total_pa
     return hitters
 
 
-def normalize_ip(pitchers: pd.DataFrame) -> pd.DataFrame:
-    """Scale each team's total projected IP to NPB_TARGET_IP."""
+def normalize_ip(pitchers: pd.DataFrame, foreign: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Scale each team's total projected IP to NPB_TARGET_IP (foreign: as in normalize_pa)."""
+    used = {} if foreign is None or foreign.empty else foreign.bayes_ERA.map(foreign_ip).groupby(foreign.team).sum().to_dict()
     pitchers = pitchers.copy()
     pitchers["IP"] = pitchers["IP"].astype(float)
     for team in pitchers["team"].unique():
         mask = pitchers["team"] == team
         total_ip = pitchers.loc[mask, "IP"].sum()
         if total_ip > 0:
-            pitchers.loc[mask, "IP"] *= NPB_TARGET_IP / total_ip
+            pitchers.loc[mask, "IP"] *= (NPB_TARGET_IP - used.get(team, 0)) / total_ip
     return pitchers
 
 
@@ -178,8 +192,7 @@ def simulate(
         for _, row in foreign_h.iterrows():
             team = row["team"]
             ops = row["bayes_OPS"]
-            # 外国人のPA推定: 1軍定着なら300PA、それ以外100PA
-            est_pa = 300 if ops >= 0.680 else 100
+            est_pa = foreign_pa(ops)
             player_ops_sim = np.clip(
                 rng.normal(ops, SIGMA_OPS * 1.5, n_sim),  # 外国人は不確実性1.5倍
                 0.200, 1.200,
@@ -195,7 +208,7 @@ def simulate(
         for _, row in foreign_p.iterrows():
             team = row["team"]
             era = row["bayes_ERA"]
-            est_ip = 80 if era <= 4.0 else 40
+            est_ip = foreign_ip(era)
             player_era_sim = np.clip(
                 rng.normal(era, SIGMA_ERA * 1.5, n_sim),
                 0.50, 12.0,
@@ -313,8 +326,8 @@ def main(n_sim: int = N_SIM) -> None:
     print(f"外国人投手: {len(foreign_p)} players")
 
     # PA/IP正規化
-    hitters = normalize_pa(hitters)
-    pitchers = normalize_ip(pitchers)
+    hitters = normalize_pa(hitters, foreign_h)
+    pitchers = normalize_ip(pitchers, foreign_p)
 
     # パークファクター
     park_factors = load_park_factors()

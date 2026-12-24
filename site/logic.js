@@ -46,6 +46,13 @@ const NPBLogic = (() => {
 
   // ---------- past seasons ----------
   const seasonMiss = rows => (rows.every(r => r.pred != null) ? mean(rows.map(r => Math.abs(r.W - r.pred))) : null);
-  return { LGS, mean, within, verdict, tooNarrow, lowIsGood, group, sorted, place, fuzzy, seasonMiss };
+  /* Chances as whole times out of ten (largest remainders, so they add up to ten). */
+  function outOfTen(p) {
+    const t = p.reduce((a, b) => a + b, 0), v = p.map(q => 10 * q / t), n = v.map(Math.floor);
+    let left = 10 - n.reduce((a, b) => a + b, 0);
+    for (const i of v.map((q, i) => i).sort((a, b) => (v[b] - n[b]) - (v[a] - n[a]))) if (left-- > 0) n[i]++;
+    return n;
+  }
+  return { outOfTen, LGS, mean, within, verdict, tooNarrow, lowIsGood, group, sorted, place, fuzzy, seasonMiss };
 })();
 if (typeof module !== "undefined") module.exports = NPBLogic;
