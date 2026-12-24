@@ -24,6 +24,8 @@ on:
       - "data/raw/npb_standings_*.csv"
       - "research/team_*/score*.json"
       - "research/team_*/standings_*.csv"
+      - "research/team_*/why_*.json"
+      - "research/team_backtest/result.json"
       - ".github/workflows/pages.yml"
   workflow_run:
     workflows: ["Annual NPB Update", "Fetch NPB Game Scores (Park Factors)"]
