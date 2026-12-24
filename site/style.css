@@ -74,3 +74,6 @@ details { background: var(--surface); border-radius: 12px; margin-top: 10px; pad
 /* name of the ballpark on the picture */
 .pk3 { position: absolute; left: 0; top: 0; background: #0a101dd0; color: #fff; border-radius: 9px; padding: 3px 10px; font-size: .82rem; white-space: nowrap; pointer-events: none; z-index: 2; } .pk3[hidden] { display: none; }
 @media (max-width: 700px) { .pk3 { font-size: .72rem; padding: 2px 8px; } }
+.who .wb { grid-template-columns: minmax(0, 14em) minmax(0, 1fr) 5em; } .who .wb span { color: var(--ink); font-size: .95rem; } .who .wb strong { text-align: right; white-space: nowrap; } .eq { font-weight: 700; } .eq small { font-weight: 400; color: var(--ink2); }
+#fix .rg-t .act, #fix .k.act { background: none; border: 3px solid var(--act); box-shadow: none; } #fix .rg-t .act { width: 20px; height: 20px; margin-left: -10px; top: 9px; }
+@media (max-width: 760px) { .who .wb { grid-template-columns: minmax(0, 9.6em) minmax(0, 1fr) 4.8em; gap: 6px; } }
