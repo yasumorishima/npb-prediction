@@ -91,6 +91,15 @@ def player_record(app, row, kind: str) -> dict:
 
 # --- the finished season -----------------------------------------------------------
 
+def season_why(year: int, root: Path = ROOT) -> dict | None:
+    """Where the forecast of a season came from, in wins (research/team_<year>/why.py); an explanation, not a scoring."""
+    d = root / "research" / f"team_{year}"
+    if not (d / f"why_{year}.json").exists():
+        return None
+    return {**json.loads((d / f"why_{year}.json").read_text(encoding="utf-8")),
+            "per_ops": json.loads((d / "audit" / "runs_per_ops.json").read_text())["runs_per_ops"]}
+
+
 def season_result(year: int, root: Path = ROOT) -> dict | None:
     """The registered scoring of the team forecast (research/team_<year>/, frozen before the
     season, scored once after it), or None while the season has not been scored."""
@@ -171,7 +180,7 @@ def build(app=None) -> dict:
         "year": year,
         "teams": {"order": app.CENTRAL_TEAMS + app.PACIFIC_TEAMS, "central": app.CENTRAL_TEAMS, "en": TEAM_NAME_EN},
         "variant": [list(map(chr, app._VARIANT_MAP.keys())), [chr(v) for v in app._VARIANT_MAP.values()]],
-        "forecast": forecast, "results": results, "hist": hist,
+        "forecast": forecast, "results": results, "hist": hist, "why": season_why(year),
         "h": [player_record(app, row, "h") for _, row in mh.iterrows()],
         "p": [player_record(app, row, "p") for _, row in mp.iterrows()],
         "first": first, "missing": {t: missing.get(t, []) for t in app.TEAMS},

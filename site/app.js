@@ -40,6 +40,50 @@ function strip(pool, r, kind) {
     <div class="ends small muted"><span>${f(ends[0])}</span><span>${f(ends[1])}</span></div>`;
 }
 
+// ---------- why this forecast? (research/team_<year>/why.py) ----------
+/* Place of a team among the 12: more runs scored, or fewer runs allowed, is better. */
+const placeIn = (when, key, t) => { const v = q => D.why.teams[q][when][key], s = key === "rs" ? 1 : -1; return 1 + Object.keys(D.why.teams).filter(q => s * v(q) > s * v(t) + 1e-9).length; };
+/* Bars to the left and right of an average team, in wins: the forecast above, the season below. */
+function whyBars(t) {
+  const z = X().why, w = D.why.teams[t], m = Math.max(6, ...["bat", "pit", "rest"].flatMap(k => [w.frozen[k] || 0, w.real[k]].map(Math.abs)));
+  const bar = (c, v) => { const d = Math.min(50, 50 * Math.abs(v) / m), r = Math.round(v); return `<div class="wb ${c}"><span>${esc(z[c])}</span><i><b class="${v < 0 ? "neg" : ""}" style="${v < 0 ? "right" : "left"}:50%;width:${d.toFixed(1)}%"></b></i><strong>${esc(r ? z.w(r) : z.w0)}</strong></div>`; };
+  return `<div class="card why"><p class="small ink2">${esc(z.axis)}</p>${["bat", "pit", "rest"].map(k => `<div class="wg"><h3>${esc(z.part[k])}<small>${esc(z.part_n[k])}</small></h3>${k === "rest" ? "" : bar("fore", w.frozen[k])}${bar("act", w.real[k])}</div>`).join("")}
+    <p class="wsum"><span><i class="k med"></i>${esc(z.fore)} <b>${esc(X().wins(f0(w.frozen.med)))}</b></span><span><i class="k act"></i>${esc(z.act)} <b>${esc(X().wins(w.real.W))}</b></span></p></div>`;
+}
+/* Twelve places in a row, the team's own one filled: last season, the forecast, this season. */
+const places = (t, key) => `<div class="card pls"><h3>${esc(X().why.pl[key])}</h3>${["last", "frozen", "real"].map(k => { const n = placeIn(k, key, t); return `<div class="${k}"><span>${esc(X().why.when[k](D.year))}</span><i aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<b class="${i + 1 === n ? "on" : ""}">${i + 1 === n ? n : ""}</b>`).join("")}</i><strong>${esc(X().why.nth(n))}${w0(t, k, key)}</strong></div>`; }).join("")}${note(t, key)}</div>`;
+/* A place far from last season's needs a reason. */
+function note(t, key) {
+  const z = X().why, a = placeIn("last", key, t), b = placeIn("frozen", key, t), w = D.why.teams[t]; if (Math.abs(a - b) < 4) return "";
+  if (key === "rs") return `<p class="small ink2">${esc(z.far_rs(a, b))}</p>`; return b > a && w.extra.IP >= 160 ? `<p class="small ink2">${esc(z.far_ra(a, b, w.extra.p.length))}</p>` : `<p class="small ink2">${esc(z.far(a, b))}</p>`;
+}
+const w0 = (t, k, key) => (k === "frozen" ? "" : `<small>${esc(X().why.runs(D.why.teams[t][k][key.toUpperCase()]))}</small>`);
+function whyTeam(t) {
+  if (!D.why) return "";
+  const z = X().why, w = D.why.teams[t], d = { bat: w.real.bat - w.frozen.bat, pit: w.real.pit - w.frozen.pit, rest: w.real.rest }, big = Object.keys(d).sort((a, b) => Math.abs(d[b]) - Math.abs(d[a]))[0], n = Math.round(Math.abs(d[big]));
+  const who = w.who.filter(q => q.gain > 0.5).sort((a, b) => b.gain - a.gain).slice(0, 5), m = Math.max(...who.map(q => q.gain));
+  const page = q => { const p = D[q.k].find(r => r.p.replace(/\u3000/g, " ") === q.p && r.team === t); return p ? link(pHref(q.k, p), q.p) : esc(q.p); };
+  const names = w.back.map(q => q.p), off = w.fixed.med - w.frozen.med, ex = w.extra;
+  return `<section id="why"><h2>${esc(z.h)}</h2><p>${esc(z.big[big](n, d[big] > 0, w.real.RS, w.real.RA, Math.round(D.why.avg_real + w.real.bat + w.real.pit), w.real.W))}</p>${whyBars(t)}<div class="two">${places(t, "rs")}${places(t, "ra")}</div>
+    <div class="card"><h3>${esc(z.who_h)}</h3><p class="small ink2">${esc(z.who_n)}</p><div class="bars">${who.map(q => `<div class="on"><span>${page(q)}<small class="muted"> ${esc(q.k === "h" ? z.bat(num3(q.v)) : z.pit(q.v.toFixed(2)))}</small></span><i><b style="width:${(100 * q.gain / m).toFixed(1)}%"></b></i><strong>${esc(z.gain(Math.round(q.gain)))}</strong></div>`).join("")}</div></div>
+    <div class="card"><h3>${esc(z.fix_h)}</h3><ul class="fx">${names.length ? `<li>${esc(z.fix_out(names))}</li>` : ""}${ex.PA ? `<li>${esc(z.fix_pa(ex.h, ex.PA))}</li>` : ""}${ex.IP ? `<li>${esc(z.fix_ip(ex.p, ex.IP))}</li>` : ""}${names.length || ex.PA || ex.IP ? "" : `<li>${esc(z.fix_none)}</li>`}</ul><p class="big">${esc(z.fix_sum(f0(w.frozen.med), f0(w.fixed.med)))}</p><p class="small ink2">${esc(z.fix_n)} ${link("#result?fix=1", z.fix_go)}</p></div></section>`;
+}
+/* The two mistakes, and the forecast with both corrected. Found after the season: shown, not scored. */
+function fixSection(res) {
+  const z = X().why, W = D.why, T = W.teams, dom = domain(Object.values(T).flatMap(q => [q.frozen.med, q.fixed.med, q.real.W])), at = v => `${(100 * (v - dom[0]) / (dom[1] - dom[0])).toFixed(2)}%`;
+  const row = t => { const q = T[t.team], a = q.frozen.med, b = q.fixed.med; return `<div class="rg-r"><div class="rg-l"><b class="rk">${t.rank}</b>${tlink(t.team)}</div><div class="rg-t" aria-hidden="true"><i class="ln" style="left:${at(Math.min(a, b))};width:${(100 * Math.abs(a - b) / (dom[1] - dom[0])).toFixed(2)}%"></i><i class="old" style="left:${at(a)}"></i><i class="med" style="left:${at(b)}"></i><i class="act" style="left:${at(q.real.W)}"></i></div><div class="rg-v">${esc(f0(a))} → <b>${esc(f0(b))}</b></div></div>`; };
+  const fav = l => res.teams.filter(t => t.lg === l).sort((a, b) => T[b.team].fixed.p1 - T[a.team].fixed.p1), balls = l => { const f = fav(l), ns = L.outOfTen(f.map(t => T[t.team].fixed.p1)); return `<div class="card"><h3>${esc(z.ten_h(X().lg[l]))}</h3><div class="ten">${f.map((t, i) => { const n = ns[i]; return n ? `<div><span>${esc(tn(t.team))}</span><i aria-hidden="true">${`<b style="background:${TEAM_C[t.team]}"></b>`.repeat(n)}</i><strong>${esc(z.times(n))}</strong></div>` : ""; }).join("")}</div></div>`; };
+  const rail = (rows) => `<div class="bars">${rows.map(([t, v, c, s]) => `<div class="${c}"><span>${esc(t)}</span><i><b style="width:${v}%"></b></i><strong>${esc(s)}</strong></div>`).join("")}</div>`;
+  const over = Object.values(T).filter(q => q.extra.PA >= 300).length;
+  return `<section id="fix"><h2>${esc(z.f_h)}</h2><p>${esc(z.f_lead)}</p>
+    <div class="three"><div class="card"><h3>${esc(z.m1_h(W.back_n))}</h3><div class="dots" aria-hidden="true">${"<b></b>".repeat(W.back_n)}</div><p>${esc(z.m1_t)}</p></div>
+      <div class="card"><h3>${esc(z.m2_h)}</h3>${rail([[z.m2_a, 88, "", String(W.pa)], [z.m2_b, 88 * (W.pa + 300) / W.pa, "on", String(W.pa + 300)]])}<p>${esc(z.m2_t(over))}</p></div>
+      <div class="card"><h3>${esc(z.m3_h)}</h3>${rail([[z.m3_a, 45 * W.per_ops, "on", z.m3_v(Math.round(10 * W.per_ops))], [z.m3_b, 45, "", z.m3_v(10)]])}<p>${esc(z.m3_t)}</p></div></div>
+    <h3 class="gap">${esc(z.c_h)}</h3><p class="key small"><span><i class="k old"></i>${esc(z.k_old)}</span><span><i class="k med"></i>${esc(z.k_new)}</span><span><i class="k act"></i>${esc(X().key_act)}</span></p>
+    <div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(X().lg[l])}</h3><div class="rg">${res.teams.filter(t => t.lg === l).map(row).join("")}</div></div>`).join("")}</div>
+    <div class="two gap">${L.LGS.map(balls).join("")}</div><p class="small ink2">${esc(z.ten_n)}</p><p class="alert">${esc(z.sorry)} ${link("#team/中日", z.sorry_go)}</p><p class="small ink2">${esc(z.f_note)}</p></section>`;
+}
+
 // ---------- the columns in 3D ----------
 const TEAM_C = { "阪神": "#f0c419", "DeNA": "#2f8fe0", "巨人": "#f07a1a", "中日": "#3d66d8", "広島": "#dc3038", "ヤクルト": "#35a866", "ソフトバンク": "#e8cf4a", "日本ハム": "#4b93cf", "オリックス": "#6677c9", "楽天": "#b13a4e", "西武": "#4470c4", "ロッテ": "#a3abba" };
 const pic = s => esc(s).replace(/^(.*?(?:。|\. ))(.+)$/, "$1<span class=\"only3\">$2</span>"); // after the first sentence the words are about the 3D picture
@@ -86,11 +130,12 @@ function pageResult(h, arg) {
     <p class="tell" id="tell" aria-live="polite"></p>
     <h2>${esc(x.sum_h)}</h2>
     <div class="three">
-      ${sum(v.champHits, x.s1_h, x.s1[v.champHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.fav.team), tn(c.champ.team), c.champ.team === c.fav.team); }), y === 2026 ? `<p class="small" id="left">${esc(x.s1_left)} ${link("#how", x.s1_left_go)}</p>` : "")}
+      ${sum(v.champHits, x.s1_h, x.s1[v.champHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.fav.team), tn(c.champ.team), c.champ.team === c.fav.team); }), y === 2026 ? `<p class="small" id="left">${esc(x.s1_left)} ${link("#result?fix=1", x.s1_left_go)}</p>` : "")}
       ${sum(v.beats.length === 3 ? 2 : 1, x.s2_h, x.s2(Math.round(m.model)), [x.s2_t, v.beats.length === 3 ? x.s2_ok : v.beats.includes("pyth") ? x.c2_other : x.s2_no])}
       ${sum(v.lastHits, x.s3_h, x.s3[v.lastHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.worst.team), tn(c.last.team), c.last.team === c.worst.team); }))}
     </div>
     <section><h2>${esc(x.miss_h)}</h2><div class="three">${v.miss.slice(0, 3).map(s => `<a class="card go" href="#team/${encodeURIComponent(s.team)}"><b>${esc(tn(s.team))}</b><span class="big">${esc(x.more_less(Math.abs(s.t.W - Math.round(s.t.med)), s.d > 0))}</span><span class="ink2">${esc(x.miss_t(Math.round(s.t.med), s.t.W))}</span></a>`).join("")}</div></section>
+    ${y === D.year && D.why ? fixSection(res) : ""}
     <details class="deep"><summary>${esc(x.deep)}</summary>
     <div class="three">
       <div class="card ans"><h2>${esc(x.c1_h)}</h2><p class="big">${esc(x.c1[v.champHits])}</p><ul>${champ.map(c => `<li>${esc(c)}</li>`).join("")}</ul>${Math.max(...L.LGS.map(l => v.lg[l].fav.p1)) < 0.5 ? `<p class="ink2 small">${esc(x.c1_low)}</p>` : ""}</div>
@@ -124,6 +169,7 @@ function pageTeam(h, arg) {
   h.innerHTML = `${chips}<h1>${esc(tn(t))}</h1>
     <p class="lead">${esc(r ? x.t_res(D.year, f1(f.med), r.W, r.rank) : x.t_for(D.year, f1(f.med), r80[0], r80[1]))}${r ? `${LANG === "en" ? " " : ""}${esc(L.within(r.W, r.r80) ? x.t_in : x.t_out(r80[0], r80[1]))}` : ""}</p>
     <div class="stage3"></div>
+    ${r ? whyTeam(t) : ""}
     <section><h2>${esc(x.prob_h)}</h2><div class="three">${[f.p1, f.p3, f.p6].map((p, i) => `<div class="card pb"><span>${esc(x.prob[i])}</span><span class="big">${esc(pct(p))}</span><i><b style="width:${(100 * p).toFixed(1)}%"></b></i>${r ? `<span class="${happened[i] ? "yes" : "muted"} small">${esc(happened[i] ? x.yes : x.no)}</span>` : ""}</div>`).join("")}</div></section>
     <section><h2>${esc(x.t_hist)}</h2><div class="card">${key(true, x.key_med, line.some(p => p.real))}${ranges(line.map(p => ({ html: `<b>${p.y}</b>`, r80: p.real && p.real.r80, r95: p.real && p.real.r95, med: p.q.pred, act: p.q.W, note: `<b>${esc(x.wins(p.q.W))}</b> <span class="muted">${esc(sg(p.q.W - p.q.pred))}</span>` })), dom)}<p class="muted small">${esc(x.t_hist_n)}</p></div>
     <details><summary>${esc(x.t_table)}</summary><div class="wide"><table class="t"><thead><tr>${["year", "rank", "wl", "pred", "diff", "rs", "ra", "pyth"].map(k => `<th>${esc(x.th[k])}</th>`).join("")}</tr></thead><tbody>${past.map(p => `<tr><td>${p.y}</td><td>${p.q.rank}</td><td>${p.q.W}–${p.q.L}</td><td>${p.q.pred == null ? "–" : f1(p.q.pred)}</td><td>${p.q.pred == null ? "–" : esc(sg(p.q.W - p.q.pred))}</td><td>${p.q.rs == null ? "–" : p.q.rs}</td><td>${p.q.ra == null ? "–" : p.q.ra}</td><td>${p.q.pyth == null ? "–" : f1(p.q.pyth)}</td></tr>`).join("")}</tbody></table></div></details></section>
@@ -237,7 +283,8 @@ document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click
   if (D) render(); else load();
 }));
 let last = "";
-window.addEventListener("hashchange", () => { if (!D) return; const p = parse().page; render(); if (p !== "past" || last !== "past") window.scrollTo(0, 0); last = p; });
+const jump = () => { const e = parse().q.fix && $("#fix"); if (e) e.scrollIntoView(); }; // the link "see how" on the first page and on the team pages
+window.addEventListener("hashchange", () => { if (!D) return; const p = parse().page; render(); if (p !== "past" || last !== "past") window.scrollTo(0, 0); last = p; jump(); });
 async function load() {
   $("#app").innerHTML = `<p class="muted">${esc(X().loading)}</p>`;
   try {
@@ -246,6 +293,6 @@ async function load() {
   } catch (e) {
     $("#app").innerHTML = `<div class="alert">${esc(X().failed)} <button type="button" class="b" id="retry">${esc(X().retry)}</button></div>`; $("#retry").addEventListener("click", load); return;
   }
-  last = parse().page; render();
+  last = parse().page; render(); jump();
 }
 load();

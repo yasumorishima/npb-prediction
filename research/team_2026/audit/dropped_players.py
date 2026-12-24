@@ -24,8 +24,10 @@ def dropped(kind):
     return m
 
 
-def run(h, p):
-    res = T.compute_probabilities(T.simulate(T.normalize_pa(h), T.normalize_ip(p), T.load_foreign_hitters(), T.load_foreign_pitchers(), park_factors=T.load_park_factors()))
+def run(h, p, inside=False):
+    """inside: the foreign first-years count inside the team total of PA / IP (the frozen forecast added them on top)."""
+    fh, fp = T.load_foreign_hitters(), T.load_foreign_pitchers()
+    res = T.compute_probabilities(T.simulate(T.normalize_pa(h, fh if inside else None), T.normalize_ip(p, fp if inside else None), fh, fp, park_factors=T.load_park_factors()))
     return pd.DataFrame(res).T[["median_wins", "p_pennant", "p_last"]].astype(float)
 
 

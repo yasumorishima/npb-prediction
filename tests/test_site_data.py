@@ -134,5 +134,7 @@ def test_foreign_and_missing(app, out, frames):
 
 def test_no_actual_player_results_in_the_public_file(out):
     """Player tables of the season itself may not be redistributed: only forecasts are in the file."""
-    assert set(out) == {"year", "teams", "variant", "forecast", "results", "hist", "h", "p", "first", "missing"}
+    assert set(out) == {"year", "teams", "variant", "forecast", "results", "hist", "h", "p", "first", "missing", "why"}
+    for w in out["why"]["teams"].values():  # forecast values only
+        assert all(set(r) == {"k", "p", "v", "n", "gain"} for r in w["who"]) and all(set(r) == {"k", "p", "n", "v"} for r in w["back"])
     assert all(set(r) == {"p", "fz", "team", "dy", "age", "ci", "v"} for r in out["h"] + out["p"])
