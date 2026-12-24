@@ -101,3 +101,17 @@ def test_gate(tmp_path):
     late = p.copy(); late.loc[3, "W"] -= 1
     assert len(Q.gate(h, late, s)) == 1                       # 1 試合遅れた表
     assert Q.gate(h.assign(G=142), p, s) and Q.gate(h.assign(HR=99), p, s) and Q.gate(h.assign(PA=5200), p, s) and Q.gate(h[1:], p, s)
+
+
+def test_published_numbers_come_from_the_result():
+    sys.path.insert(0, str(ROOT / "research/player_2026"))
+    import report
+    r = json.loads((ROOT / "research/player_2026/score_players_2026.json").read_text(encoding="utf-8"))
+    assert report.tables(r) in (ROOT / "data/backtest/2026_player_final_result.md").read_text(encoding="utf-8")
+    readme, site = (ROOT / "README.md").read_text(encoding="utf-8"), (ROOT / "site/text.js").read_text(encoding="utf-8")
+    for role, ja, d in (("hitter", "打者", 4), ("pitcher", "投手", 3)):
+        a, c = r[role]["all"], r[role]["all"]["coverage"]
+        q = a["bayes_minus_marcel"]
+        assert f"| {a['n']} | {a['mae']['bayes']:.{d}f} | {a['mae']['marcel']:.{d}f} | {report.s(q['mean'], d + 1)}（{report.ci(q['ci975'], d + 1)}） | **{r[role]['reading']}** |" in readme
+        assert f"| {c['frozen_80']['share']:.3f} / {c['frozen_95']['share']:.3f} | **{c['sigma_model_80']['share']:.3f} / {c['sigma_model_95']['share']:.3f}** |" in readme
+        assert f"{ja}では、8割のはずが約{100 * c['frozen_80']['share']:.0f}%" in site and r[role]["reading"] == "区別できない" and a["prev"]["bayes_minus_prev"]["ci95"][1] < 0

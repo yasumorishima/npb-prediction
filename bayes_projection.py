@@ -841,8 +841,8 @@ def _filter_roster(df: pd.DataFrame) -> pd.DataFrame:
         # ⚠️ `get_all_roster_names()` は `_VARIANT_MAP`（﨑→崎 等）を当てた形で
         # 名前を返すので、こちら側でも当てないと**片側だけ変換された状態で比較**
         # することになる。ロースター 782 名のうち 41 名がこの差の対象。
-        # 現在の出荷行では落ちる名前は 0 名（実測）＝実害はまだ出ていないが、
-        # 上流の表記が異体字側へ変わった日に黙って最大 41 名が消える。
+        # 凍結した 2026 年の予測（f32c36a）ではこの差で支配下 31 名が落ちた
+        # （research/team_2026/audit/dropped_players.py・2026-12-24 に判明）。
         return s.replace(" ", "").replace("\u3000", "").translate(_VARIANT_MAP)
     mask = df["player"].apply(lambda p: _fuzzy(p) in roster_names)
     filtered = df[mask].copy()

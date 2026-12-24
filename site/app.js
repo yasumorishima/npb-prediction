@@ -42,12 +42,13 @@ function strip(pool, r, kind) {
 
 // ---------- the columns in 3D ----------
 const TEAM_C = { "阪神": "#f0c419", "DeNA": "#2f8fe0", "巨人": "#f07a1a", "中日": "#3d66d8", "広島": "#dc3038", "ヤクルト": "#35a866", "ソフトバンク": "#e8cf4a", "日本ハム": "#4b93cf", "オリックス": "#6677c9", "楽天": "#b13a4e", "西武": "#4470c4", "ロッテ": "#a3abba" };
-/* rows of columns; without WebGL the charts below say the same. */
+const pic = s => esc(s).replace(/^(.*?(?:。|\. ))(.+)$/, "$1<span class=\"only3\">$2</span>"); // after the first sentence the words are about the 3D picture
+/* rows of columns; without WebGL the charts below say the same: the fold that holds them is opened. */
 async function stage(host, rows, say, tube, pick, homes) { // two rows = the two leagues; each stands in the ballpark of its first club, or of the club that is chosen
-  const x = X(), alive = host.closest("article"), key = `<p class="key small"><span><i class="k col"></i>${esc(x.k3[0])}</span><span><i class="k tube"></i>${esc(tube || x.k3[1])}</span>${rows.flat().some(q => q.r80) ? `<span><i class="k ring"></i>${esc(x.key_80p)}</span>` : ""}${rows.flat().some(q => q.cls === "miss") ? `<span class="hot">${esc(x.key_out)}</span>` : ""}</p>`;
+  const x = X(), alive = host.closest("article"), key = `<p class="key small only3"><span><i class="k col"></i>${esc(x.k3[0])}</span><span><i class="k tube"></i>${esc(tube || x.k3[1])}</span>${rows.flat().some(q => q.r80) ? `<span><i class="k ring"></i>${esc(x.key_80p)}</span>` : ""}${rows.flat().some(q => q.cls === "miss") ? `<span class="hot">${esc(x.key_out)}</span>` : ""}</p>`;
   host.insertAdjacentHTML("afterend", rows.flat().some(q => q.act != null) ? key : key.replace(/<span>.*?<\/span>/, ""));
   try { const [m, parks] = await Promise.all([import("./towers.js"), homesOf(homes || rows.map(r => r.find(q => q.to === 0).id))]); if (!alive.isConnected) return;
-    const on = pick && (id => { pick.on(id); homesOf([id]).then(([f]) => { if (f && P.picked() === id) P.park(rows.findIndex(r => r.some(q => q.id === id)), f); }); }), P = m.towers(host, rows, { parks, text: x.ui3, say, sel: pick && pick.sel, onPick: on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; }
+    const on = pick && (id => { pick.on(id); homesOf([id]).then(([f]) => { if (f && P.picked() === id) P.park(rows.findIndex(r => r.some(q => q.id === id)), f); }); }), P = m.towers(host, rows, { parks, text: x.ui3, say, sel: pick && pick.sel, onPick: on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; const page = alive; if (page) { page.classList.add("no3"); page.querySelectorAll("details.deep").forEach(d => { d.open = true; }); } }
 }
 /* a league: first in the order of the forecast, at the end in the order of the season */
 function league3(teams, res) {
@@ -80,7 +81,7 @@ function pageResult(h, arg) {
   }
   const v = L.verdict(res), m = res.mae, two = f1(m.model), champ = L.LGS.map(l => { const c = v.lg[l]; return c.champ.team === c.fav.team ? x.c1_t(tn(c.champ.team), pct(c.champ.p1)) : x.c1_miss(tn(c.champ.team), pct(c.champ.p1), tn(c.fav.team)); });
   const why = v.beats.length === 3 ? x.c2_none : !v.beats.includes("pyth") ? x.c2_pyth(f1(m.pyth)) : x.c2_other;
-  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${esc(x.r_plain[v.champHits])}</p>
+  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${pic(x.r_plain[v.champHits])}</p>
     <div class="stage3"></div>
     <p class="tell" id="tell" aria-live="polite"></p>
     <h2>${esc(x.sum_h)}</h2>
@@ -99,7 +100,7 @@ function pageResult(h, arg) {
     <section><h2>${esc(x.chart_h)}</h2>${key(true, x.key_med, true)}${leagues(res.teams, true)}<p class="muted small">${esc(x.chart_n)}</p></section>
     <div class="two"><section><h2>${esc(x.cmp_h)}</h2><div class="card">${bars(["model", "pyth", "prev", "const"].map(k => ({ html: esc(x.cmp[k]), v: m[k], on: k === "model" })), n => n.toFixed(2))}<p class="muted small">${esc(x.cmp_n)}</p></div></section>
     <section><h2>${esc(x.last_h)}</h2><div class="card"><p><b>${esc(x.last[v.lastHits])}</b></p>${L.LGS.map(l => { const c = v.lg[l]; return `<p>${esc(x.last_t(x.lg[l], tn(c.worst.team), pct(c.worst.p6), tn(c.last.team), pct(c.last.p6)))}</p>`; }).join("")}</div></section></div>
-    ${y === 2026 ? `<section><h2>${esc(x.pl_h)}</h2><p>${esc(x.pl_t)}</p><p>${link("#players", x.pl_go)}　${link(`${GH}#予測精度ベイズ統合の効果`, x.pl_l)}</p></section>` : ""}
+    ${y === 2026 ? `<section><h2>${esc(x.pl_h)}</h2><p>${esc(x.pl_t)}</p><p>${link("#players", x.pl_go)}　${link(`${GH}/blob/main/data/backtest/2026_player_final_result.md`, x.pl_l)}</p></section>` : ""}
     <p class="ink2 small rule">${esc(x.reg)} ${link(`${GH}/blob/main/data/backtest/${y}_team_result.md`, x.reg_l)}</p></details>`;
   const tell = id => { const t = res.teams.find(q => q.team === id), d = t.W - Math.round(t.med); h.querySelector("#tell").innerHTML = `<b>${esc(tn(id))}</b> ${esc(x.tell(Math.round(t.med), t.W, Math.abs(d), d > 0, t.rank))} ${link(`#team/${encodeURIComponent(id)}`, x.tell_go)}`; };
   tell(v.lg.CL.champ.team);
@@ -148,7 +149,7 @@ function detail(kind, p) {
   return `<div class="det"><p class="big"><small>${esc(x.d_main[kind])}</small> ${esc(p.v.main[1])}</p>
     <p>${p.age ? `${esc(x.age(p.age))}${LANG === "ja" ? "。" : ". "}` : ""}${esc(pl ? x.d_place[g](pl.rank, pl.n) : x.d_few)}</p>${strip(pool, { main: p.v.main[0], ci: p.ci }, kind)}
     <p class="muted small">${esc(x.d_dots)}${LANG === "ja" ? "。" : ". "}${p.ci ? esc(x.d_strip) : ""}</p>
-    <p class="ink2">${p.ci ? `${esc(x.d_range(f(p.ci[1]), f(p.ci[2])))}${LANG === "en" ? " " : ""}${D.year === 2026 && kind === "h" ? esc(x.d_wide) : ""}` : esc(x.d_norange)}</p>${p.dy < 3 ? `<p class="hot">${esc(x.d_yr[p.dy])}</p>` : ""}
+    <p class="ink2">${p.ci ? `${esc(x.d_range(f(p.ci[1]), f(p.ci[2])))}${LANG === "en" ? " " : ""}${D.year === 2026 ? esc(x.d_wide[kind]) : ""}` : esc(x.d_norange)}</p>${p.dy < 3 ? `<p class="hot">${esc(x.d_yr[p.dy])}</p>` : ""}
     <dl class="st">${COLS[kind].slice(1).filter(c => p.v[c]).map(c => { const q = L.place(all, kind, p, c); return `<div><dt>${esc(colName(kind, c))}</dt><dd>${esc(p.v[c][1])}</dd>${q && !["PA", "IP"].includes(c) ? `<small>${esc(x.place(q.rank, q.n))}</small>` : ""}</div>`; }).join("")}</dl></div>`;
 }
 function pagePlayers(h, arg, q) {
