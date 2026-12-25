@@ -11,7 +11,7 @@ wOBA/wRC+算出に使う。
 import pandas as pd
 import time
 from pathlib import Path
-from config import DATA_END_YEAR, YEARS
+from config import DATA_END_YEAR, YEARS, season_gaps
 
 DATA_DIR = Path(__file__).parent / "data" / "raw"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -122,6 +122,9 @@ def main():
     print("=" * 60)
 
     df = fetch_all_batting()
+    gaps = season_gaps(df, YEARS)
+    if gaps:
+        raise SystemExit(f"ERROR: 詳細打撃成績がそろっていません（保存しません）: {'; '.join(gaps)}")
     if len(df) > 0:
         out_path = DATA_DIR / f"npb_batting_detailed_2015_{DATA_END_YEAR}.csv"
         df.to_csv(out_path, index=False, encoding="utf-8-sig")

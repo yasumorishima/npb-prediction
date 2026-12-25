@@ -91,6 +91,11 @@ jobs:
             echo "NPB_DATA_END_YEAR=$(($(date +'%Y') - 1))" >> "$GITHUB_ENV"
           fi
 
+      # 開幕後に同じ年の予測を作り直すと、開幕前に固定した予測を上書きしてしまう。
+      - name: Refuse to rebuild a forecast whose season has started
+        if: github.event.inputs.hf_only != 'true'
+        run: python tools/refuse_frozen_forecast.py
+
       - name: 1. Fetch hitter/pitcher stats
         if: github.event.inputs.hf_only != 'true'
         run: python fetch_npb_data.py

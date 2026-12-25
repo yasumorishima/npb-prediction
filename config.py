@@ -36,6 +36,24 @@ def displayed_years(exists):
     return DATA_END_YEAR, TARGET_YEAR
 YEARS = list(range(DATA_START_YEAR, DATA_END_YEAR + 1))
 
+
+
+def season_gaps(df, years, teams=12, min_rows=200):
+    """Seasons whose player table is missing or short, as readable strings.
+
+    The fetchers print a failed page and go on, so a forecast could be built
+    without the last season. Every season 2015-2025 has all 12 teams and at
+    least 319 rows in each of the three player tables.
+    """
+    out = []
+    for year in years:
+        d = df[df["year"] == year] if "year" in df.columns else df.iloc[0:0]
+        n_teams = d["team"].nunique() if "team" in d.columns else 0
+        if len(d) < min_rows or n_teams < teams:
+            out.append(f"{year}: {len(d)} rows, {n_teams} teams")
+    return out
+
+
 # ベイズモデル関連パス
 from pathlib import Path
 _BASE_DIR = Path(__file__).parent
