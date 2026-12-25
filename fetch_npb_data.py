@@ -13,7 +13,7 @@ import pandas as pd
 from web_fetch import read_html_tables
 import time
 from pathlib import Path
-from config import DATA_END_YEAR, YEARS
+from config import DATA_END_YEAR, YEARS, season_gaps
 
 DATA_DIR = Path(__file__).parent / "data" / "raw"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -136,6 +136,13 @@ def fetch_all(stat_type: str) -> pd.DataFrame:
     return combined
 
 
+def stop_if_incomplete(df: pd.DataFrame, label: str) -> None:
+    """欠けた年度があれば、保存せずに失敗で終わる（後の予測を古い年度だけで作らせない）"""
+    gaps = season_gaps(df, YEARS)
+    if gaps:
+        raise SystemExit(f"ERROR: {label}がそろっていません（保存しません）: {'; '.join(gaps)}")
+
+
 def main():
     print("=" * 60)
     print("NPB成績データ取得 (baseball-data.com)")
@@ -144,6 +151,7 @@ def main():
     # 打者成績
     print("\n--- 打者成績 ---")
     df_hitters = fetch_all("hitter")
+    stop_if_incomplete(df_hitters, "打者成績")
     if len(df_hitters) > 0:
         out_path = DATA_DIR / f"npb_hitters_2015_{DATA_END_YEAR}.csv"
         df_hitters.to_csv(out_path, index=False, encoding="utf-8-sig")
@@ -154,6 +162,7 @@ def main():
     # 投手成績
     print("\n--- 投手成績 ---")
     df_pitchers = fetch_all("pitcher")
+    stop_if_incomplete(df_pitchers, "投手成績")
     if len(df_pitchers) > 0:
         out_path = DATA_DIR / f"npb_pitchers_2015_{DATA_END_YEAR}.csv"
         df_pitchers.to_csv(out_path, index=False, encoding="utf-8-sig")

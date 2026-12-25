@@ -242,6 +242,17 @@ def fetch_games_npb_jp(year: int) -> pd.DataFrame:
 # メイン: 両ソースを試行して結果を保存
 # ==========================================================================
 
+def save_games(df: pd.DataFrame, out_path: Path) -> bool:
+    """保存済みの表より 5% 以上少ないときは上書きしない（取得の途中で落ちた分とみなす）"""
+    saved = len(pd.read_csv(out_path)) if out_path.exists() else 0
+    if len(df) < saved * 0.95:
+        print(f"  -> {len(df)} 試合だけ。保存済みの {out_path.name} ({saved} 試合) を残します")
+        return False
+    df.to_csv(out_path, index=False, encoding="utf-8-sig")
+    print(f"  -> {len(df)} 試合を保存 → {out_path.name}")
+    return True
+
+
 def fetch_year(year: int) -> bool:
     """1年分の試合データを取得。成功したら True を返す"""
     out_path = DATA_DIR / f"npb_games_{year}.csv"
@@ -254,9 +265,7 @@ def fetch_year(year: int) -> bool:
     if len(df) >= 100:   # 最低100試合取れれば成功とみなす
         # 重複除去（同一試合を双方チームで取得する可能性）
         df = df.drop_duplicates(subset=["date", "home_team", "away_team"]).reset_index(drop=True)
-        df.to_csv(out_path, index=False, encoding="utf-8-sig")
-        print(f"  -> {len(df)} 試合取得 → {out_path.name}")
-        return True
+        return save_games(df, out_path)
 
     print(f"  -> {len(df)} 試合のみ（不足）。Source 2 を試行...")
 
@@ -265,9 +274,7 @@ def fetch_year(year: int) -> bool:
     df2 = fetch_games_npb_jp(year)
     if len(df2) >= 100:
         df2 = df2.drop_duplicates(subset=["date", "home_team", "away_team"]).reset_index(drop=True)
-        df2.to_csv(out_path, index=False, encoding="utf-8-sig")
-        print(f"  -> {len(df2)} 試合取得 → {out_path.name}")
-        return True
+        return save_games(df2, out_path)
 
     # 両ソース失敗
     combined = pd.concat([df, df2], ignore_index=True).drop_duplicates(
@@ -275,8 +282,7 @@ def fetch_year(year: int) -> bool:
     )
     print(f"  -> 両ソースとも不足 ({len(combined)} 試合)。URL構造を確認してください。")
     if len(combined) > 0:
-        combined.to_csv(out_path, index=False, encoding="utf-8-sig")
-        print(f"  -> 部分データを保存: {out_path.name}")
+        save_games(combined, out_path)
     return False
 
 
