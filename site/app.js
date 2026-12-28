@@ -91,13 +91,13 @@ function fixSection(res) {
 
 // ---------- the columns in 3D ----------
 const TEAM_C = { "阪神": "#f0c419", "DeNA": "#2f8fe0", "巨人": "#f07a1a", "中日": "#3d66d8", "広島": "#dc3038", "ヤクルト": "#35a866", "ソフトバンク": "#e8cf4a", "日本ハム": "#4b93cf", "オリックス": "#6677c9", "楽天": "#b13a4e", "西武": "#4470c4", "ロッテ": "#a3abba" };
-const pic = s => esc(s).replace(/^(.*?(?:。|\. ))(.+)$/, "$1<span class=\"only3\">$2</span>"); // after the first sentence the words are about the 3D picture
 /* rows of columns; without WebGL the charts below say the same: the fold that holds them is opened. */
 async function stage(host, rows, say, tube, pick, homes) { // two rows = the two leagues; each stands in the ballpark of its first club, or of the club that is chosen
   const x = X(), alive = host.closest("article"), key = `<p class="key small only3"><span><i class="k col"></i>${esc(x.k3[0])}</span><span><i class="k tube"></i>${esc(tube || x.k3[1])}</span>${rows.flat().some(q => q.r80) ? `<span><i class="k ring"></i>${esc(x.key_80p)}</span>` : ""}${rows.flat().some(q => q.cls === "miss") ? `<span class="hot">${esc(x.key_out)}</span>` : ""}</p>`;
   host.insertAdjacentHTML("afterend", rows.flat().some(q => q.act != null) ? key : key.replace(/<span>.*?<\/span>/, ""));
+  const short = host.clientWidth < (rows.length < 2 ? (LANG === "en" ? 520 : 0) : LANG === "en" ? 900 : 700); // the bare number where "79 wins" would touch the next column
   try { const [m, parks] = await Promise.all([import("./towers.js"), homesOf(homes || rows.map(r => r.find(q => q.to === 0).id))]); if (!alive.isConnected) return;
-    const on = pick && (id => { pick.on(id); homesOf([id]).then(([f]) => { if (f && P.picked() === id) P.park(rows.findIndex(r => r.some(q => q.id === id)), f); }); }), P = m.towers(host, rows, { parks, text: x.ui3, say, sel: pick && pick.sel, onPick: on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (LANG === "en" && host.clientWidth < 520 ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; const page = alive; if (page) { page.classList.add("no3"); page.querySelectorAll("details.deep").forEach(d => { d.open = true; }); } }
+    const on = pick && (id => { pick.on(id); homesOf([id]).then(([f]) => { if (f && P.picked() === id) P.park(rows.findIndex(r => r.some(q => q.id === id)), f); }); }), P = m.towers(host, rows, { parks, text: pick ? { ...x.ui3, play: x.play_s } : x.ui3, say, sel: pick && pick.sel, onPick: on, names: rows.length > 1 ? L.LGS.map(l => esc(x.lg[l])) : [], num: n => (short ? f0(n) : x.wins(f0(n))) }); } catch (e) { host.innerHTML = `<p class="alert">${esc(x.no3d)}</p>`; const page = alive; if (page) { page.classList.add("no3"); page.querySelectorAll("details.deep").forEach(d => { d.open = true; }); } }
 }
 /* a league: first in the order of the forecast, at the end in the order of the season */
 function league3(teams, res) {
@@ -106,8 +106,13 @@ function league3(teams, res) {
 }
 
 // ---------- the season ----------
-/* A plain card: hit, half, miss. */
-const sum = (k, t, big, lines, more = "") => `<div class="card sum k${k}"><h3>${esc(t)}</h3><p class="big">${esc(big)}</p>${lines.map(l => `<p>${esc(l)}</p>`).join("")}${more}</div>`;
+/* First page: a league as lines, in the order of the season. Ring = forecast, dot = wins, orange = outside the 80% range; the marks stand at the rounded numbers that are written. */
+function lines(res, v) {
+  const x = X(), dom = domain(res.teams.flatMap(t => [Math.round(t.med), t.W])), at = n => 100 * (n - dom[0]) / (dom[1] - dom[0]), p = n => `${n.toFixed(2)}%`;
+  const row = t => { const m = Math.round(t.med), a = at(m), b = at(t.W), out = v.outside.includes(t.team);
+    return `<li><a href="#team/${encodeURIComponent(t.team)}"${out ? ' class="off"' : ""}><b class="rk">${t.rank}</b><span class="tm">${esc(tn(t.team))}</span><span class="dt" aria-hidden="true"><i class="ln" style="left:${p(Math.min(a, b))};width:${p(Math.abs(a - b))}"></i><i class="med" style="left:${p(a)}"></i><i class="act" style="left:${p(b)}"></i></span><span class="vv">${m} → <b>${esc(x.l_w(t.W))}</b>${out ? `<span class="vh">${esc(t.W > t.r80[1] ? x.out_hi : x.out_lo)}</span>` : ""}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></li>`; };
+  return L.LGS.map(l => { const c = v.lg[l], ok = c.champ.team === c.fav.team; return `<section class="card lgt"><div><h2>${esc(x.lg[l])}</h2><span class="${ok ? "good" : "ink2"}">${esc(ok ? x.l_hit : x.l_miss(tn(c.fav.team)))}</span></div><ol>${res.teams.filter(t => t.lg === l).sort((a, b) => a.rank - b.rank).map(row).join("")}</ol></section>`; }).join("");
+}
 function teamRows(teams, res) {
   return teams.map(t => {
     const out = res && !L.within(t.W, t.r80), hi = res && t.W > t.r80[1];
@@ -129,18 +134,16 @@ function pageResult(h, arg) {
     return;
   }
   const v = L.verdict(res), m = res.mae, two = f1(m.model), champ = L.LGS.map(l => { const c = v.lg[l]; return c.champ.team === c.fav.team ? x.c1_t(tn(c.champ.team), pct(c.champ.p1)) : x.c1_miss(tn(c.champ.team), pct(c.champ.p1), tn(c.fav.team)); });
-  const why = v.beats.length === 3 ? x.c2_none : !v.beats.includes("pyth") ? x.c2_pyth(f1(m.pyth)) : x.c2_other;
-  h.innerHTML = `<h1>${esc(x.r_h(y))}</h1><p class="lead">${pic(x.r_plain[v.champHits])}</p>
-    <div class="stage3"></div>
-    <p class="tell" id="tell" aria-live="polite"></p>
-    <h2>${esc(x.sum_h)}</h2>
-    <div class="three">
-      ${sum(v.champHits, x.s1_h, x.s1[v.champHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.fav.team), tn(c.champ.team), c.champ.team === c.fav.team); }), y === 2026 ? `<p class="small" id="left">${esc(x.s1_left)} ${link("#result?fix=1", x.s1_left_go)}</p>` : "")}
-      ${sum(v.beats.length === 3 ? 2 : 1, x.s2_h, x.s2(Math.round(m.model)), [x.s2_t, v.beats.length === 3 ? x.s2_ok : v.beats.includes("pyth") ? x.c2_other : x.s2_no])}
-      ${sum(v.lastHits, x.s3_h, x.s3[v.lastHits], L.LGS.map(l => { const c = v.lg[l]; return x.s1_t(x.lg[l], tn(c.worst.team), tn(c.last.team), c.last.team === c.worst.team); }))}
-    </div>
+  const why = v.beats.length === 3 ? x.c2_none : !v.beats.includes("pyth") ? x.c2_pyth(f1(m.pyth)) : x.c2_other, names = k => L.LGS.map(l => tn(v.lg[l][k].team));
+  const found = y === 2026, shown = y === D.year && D.why; // the two mistakes of the 2026 forecast; the pictures of them belong to the season shown
+  h.innerHTML = `<div class="res">
+    <div class="r-head"><h1><span>${esc(x.r_h(y))}</span>${LANG === "en" ? " " : ""}<span>${esc(x.r_win[v.champHits])}</span></h1><p class="lead">${esc(x.r_last(names("worst"), names("last"), v.lastHits))}</p>${found ? `<p id="note">${esc(x.fix_1)}</p>` : ""}</div>
+    <figure class="r-pic"><div class="stage3"></div><figcaption class="only3">${esc(x.pic)}</figcaption><p class="tell" id="tell" aria-live="polite"></p></figure>
+    <div class="r-stat"><dl class="nums"><div><dt>${esc(x.n_off)}</dt><dd>${esc(x.about(Math.round(m.model)))}</dd></div><div><dt>${esc(x.n_same)}</dt><dd>${esc(x.teams(v.exact.length))}</dd></div></dl><p>${esc(x.s2_t)}${LANG === "en" ? " " : ""}${esc(v.beats.length === 3 ? x.s2_ok : v.beats.includes("pyth") ? x.c2_other : x.s2_no)}</p></div>
+    <div class="r-list"><div class="two">${lines(res, v)}</div><p class="key"><span><i class="k med"></i>${esc(x.l_med)}</span><span><i class="k act"></i>${esc(x.l_act)}</span><span>${esc(x.l_num)}</span><span>${esc(x.l_out)}</span></p></div>
+    ${found ? `<div class="r-more"><div class="alert" id="left"><p><b>${esc(x.fix_b)}</b>${LANG === "en" ? " " : ""}${esc(x.fix_t(names("fav")))}</p>${shown ? link("#result?fix=1", x.fix_go) : link(`${GH}/blob/main/data/backtest/2026_team_result.md`, x.fix_go)}</div></div>` : ""}</div>
     <section><h2>${esc(x.miss_h)}</h2><div class="three">${v.miss.slice(0, 3).map(s => `<a class="card go" href="#team/${encodeURIComponent(s.team)}"><b>${esc(tn(s.team))}</b><span class="big">${esc(x.more_less(Math.abs(s.t.W - Math.round(s.t.med)), s.d > 0))}</span><span class="ink2">${esc(x.miss_t(Math.round(s.t.med), s.t.W))}</span></a>`).join("")}</div></section>
-    ${y === D.year && D.why ? fixSection(res) : ""}
+    ${shown ? fixSection(res) : ""}
     <details class="deep"><summary>${esc(x.deep)}</summary>
     <div class="three">
       <div class="card ans"><h2>${esc(x.c1_h)}</h2><p class="big">${esc(x.c1[v.champHits])}</p><ul>${champ.map(c => `<li>${esc(c)}</li>`).join("")}</ul>${Math.max(...L.LGS.map(l => v.lg[l].fav.p1)) < 0.5 ? `<p class="ink2 small">${esc(x.c1_low)}</p>` : ""}</div>
@@ -153,7 +156,6 @@ function pageResult(h, arg) {
     ${y === 2026 ? `<section><h2>${esc(x.pl_h)}</h2><p>${esc(x.pl_t)}</p><p>${link("#players", x.pl_go)}　${link(`${GH}/blob/main/data/backtest/2026_player_final_result.md`, x.pl_l)}</p></section>` : ""}
     <p class="ink2 small rule">${esc(x.reg)} ${link(`${GH}/blob/main/data/backtest/${y}_team_result.md`, x.reg_l)}</p></details>`;
   const tell = id => { const t = res.teams.find(q => q.team === id), d = t.W - Math.round(t.med); h.querySelector("#tell").innerHTML = `<b>${esc(tn(id))}</b> ${esc(x.tell(Math.round(t.med), t.W, Math.abs(d), d > 0, t.rank))} ${link(`#team/${encodeURIComponent(id)}`, x.tell_go)}`; };
-  tell(v.lg.CL.champ.team);
   stage(h.querySelector(".stage3"), L.LGS.map(l => league3(res.teams.filter(t => t.lg === l), true)), x.say3, "", { sel: v.lg.CL.champ.team, on: tell });
 }
 
@@ -286,6 +288,7 @@ function render() {
 document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => {
   LANG = b.dataset.lang; try { localStorage.setItem("npb_lang", LANG); } catch (e) { /* storage blocked */ }
   if (D) render(); else load();
+  document.querySelector(".lang button:not(.on)").focus(); // the button that was pressed is gone
 }));
 let last = "";
 const jump = () => { const e = parse().q.fix && $("#fix"); if (e) e.scrollIntoView(); }; // the link "see how" on the first page and on the team pages

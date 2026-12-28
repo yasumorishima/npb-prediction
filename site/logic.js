@@ -5,7 +5,8 @@ const NPBLogic = (() => {
   const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
   const within = (x, r) => x >= r[0] && x <= r[1];
   const most = (rows, key) => rows.reduce((a, b) => (b[key] > a[key] ? b : a));
-  /* A finished season: who was seen as the champion / last, who was, the largest misses and who fell outside the range. */
+  /* A finished season: who was seen as the champion / last, who was, the largest misses,
+   * who fell outside the range and whose wins were the forecast to the win. */
   function verdict(res) {
     const lg = {};
     for (const l of LGS) {
@@ -15,6 +16,7 @@ const NPBLogic = (() => {
     const miss = res.teams.map(t => ({ team: t.team, d: t.W - t.med, t })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     return { lg, champHits: LGS.filter(l => lg[l].champ.team === lg[l].fav.team).length, lastHits: LGS.filter(l => lg[l].last.team === lg[l].worst.team).length,
       miss, outside: res.teams.filter(t => !within(t.W, t.r80)).map(t => t.team),
+      exact: res.teams.filter(t => Math.round(t.med) === t.W).map(t => t.team),
       beats: ["pyth", "prev", "const"].filter(k => res.mae.model < res.mae[k]) };
   }
   // too few teams inside an 80% range: 0-6 of 12 (registered acceptance region 7-12)

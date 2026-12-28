@@ -50,6 +50,7 @@ def test_verdict_of_2026_is_the_registered_one(got):
     assert v["lastHits"] == len(set(worst.values()) & set(s["last_places"])) == 0
     assert 12 - len(v["outside"]) == s["T5_k_inside_80"]
     assert sorted(v["outside"]) == sorted(["阪神", "ソフトバンク", "広島", "中日", "オリックス", "楽天"])   # named in 2026_team_result.md
+    assert v["exact"] == [t["team"] for t in sorted(s["per_team"], key=lambda t: t["league"]) if round(t["median_wins"]) == t["W"]] == ["DeNA", "ヤクルト"]   # "right to the win" on the first page
     assert v["beats"] == ["prev", "const"]                      # not better than the Pythagorean floor (R2 not met)
     assert [m[0] for m in v["miss"][:3]] == ["オリックス", "中日", "ソフトバンク"]
     assert sum(abs(m[1]) for m in v["miss"]) / 12 == pytest.approx(s["T1_mae_median_wins"])
