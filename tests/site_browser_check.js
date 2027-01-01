@@ -69,5 +69,5 @@ let bad = 0, n = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('NG
     ok((await at(0)).includes('甲子園') && (await at(1)).includes('PayPay'), 'champions at home');
     for (const [t, park] of Object.entries(R)) { const i = central.includes(t) ? 0 : 1; await k.evaluate(n => show3d().choose(n), t); await k.waitForFunction(([i, s]) => document.querySelectorAll('.pk3')[i].textContent.includes(s), [i, park], { timeout: 15000 }).then(() => ok(true), () => ok(false, 'park of ' + t)); }
     const f = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); await f.route('**/parks/*.json', r => r.abort()); await f.goto(U + '#result'); await f.waitForFunction(() => window.show3d && show3d(), null, { timeout: 30000 }); ok(await f.locator('.pk3:visible').count() === 0 && await f.locator('.tags3 .nm').count() === 12, 'usual stage without the files'); }
-  console.log(n, 'checks,', bad, 'bad'); await b.close();
+  console.log(n, 'checks,', bad, 'bad'); process.exitCode = bad ? 1 : 0; await b.close();
 })().catch(e => { console.log('STOP', e.message.slice(0, 500)); process.exit(1); });

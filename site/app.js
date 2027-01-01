@@ -125,7 +125,7 @@ function leagues(teams, res) {
   return `<div class="two">${L.LGS.map(l => `<div class="card"><h3>${esc(X().lg[l])}</h3>${ranges(teamRows(teams.filter(t => t.lg === l), res), dom)}</div>`).join("")}</div>`;
 }
 function pageResult(h, arg) {
-  const x = X(), y = D.results[arg] ? +arg : D.year, res = D.results[y];
+  const x = X(), y = Object.hasOwn(D.results, arg) ? +arg : D.year, res = D.results[y];
   if (!res) {
     const prev = Object.keys(D.results).sort().pop();
     h.innerHTML = `<h1>${esc(x.f_h(y))}</h1><p class="lead">${esc(x.f_lead)}</p><div class="stage3"></div>${prev ? `<p>${link(`#result/${prev}`, x.f_prev(prev))}</p>` : ""}
@@ -206,7 +206,7 @@ function detail(kind, p) {
     <dl class="st">${COLS[kind].slice(1).filter(c => p.v[c]).map(c => { const q = L.place(all, kind, p, c); return `<div><dt>${esc(colName(kind, c))}</dt><dd>${esc(p.v[c][1])}</dd>${q && !["PA", "IP"].includes(c) ? `<small>${esc(x.place(q.rank, q.n))}</small>` : ""}</div>`; }).join("")}</dl></div>`;
 }
 function pagePlayers(h, arg, q) {
-  const x = X(), seg = x.seg[arg] ? arg : "bat", kind = seg === "bat" ? "h" : "p", cols = COLS[kind], sort = cols.includes(q.sort) ? q.sort : "main";
+  const x = X(), seg = Object.hasOwn(x.seg, arg) ? arg : "bat", kind = seg === "bat" ? "h" : "p", cols = COLS[kind], sort = cols.includes(q.sort) ? q.sort : "main";
   const st = { team: D.teams.order.includes(q.team) ? q.team : "", q: q.q || "", sort, p: q.p || "" };
   h.innerHTML = `<h1>${esc(x.p_h)}</h1><p class="lead">${esc(x.p_lead(D.year))}</p>
     <div class="seg" id="seg">${Object.keys(x.seg).map(k => `<a href="#players/${k}${st.team ? `?team=${encodeURIComponent(st.team)}` : ""}" class="${k === seg ? "on" : ""}">${esc(x.seg[k])}</a>`).join("")}</div>
@@ -272,9 +272,9 @@ function parse() {
   let [path, qs] = location.hash.replace(/^#/, "").split("?");
   const q = {};
   for (const kv of (qs || "").split("&")) { const i = kv.indexOf("="); if (i > 0) q[dec(kv.slice(0, i))] = dec(kv.slice(i + 1)); }
-  if (OLD[path]) { if (path === "wpct" || path === "top") { if (q.team) path = `team/${encodeURIComponent(q.team)}`; else path = OLD[path]; } else path = OLD[path]; if (q.sort) delete q.sort; }
+  if (Object.hasOwn(OLD, path)) { if (path === "wpct" || path === "top") { if (q.team) path = `team/${encodeURIComponent(q.team)}`; else path = OLD[path]; } else path = OLD[path]; if (q.sort) delete q.sort; }
   const [page, arg] = path.split("/");
-  return { page: PAGES[page] ? page : "result", arg: dec(arg || ""), q };
+  return { page: Object.hasOwn(PAGES, page) ? page : "result", arg: dec(arg || ""), q };
 }
 function render() {
   const x = X(), { page, arg, q } = parse();
