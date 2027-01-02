@@ -83,7 +83,7 @@ if "--app-gif" in sys.argv:
     from PIL import Image
     frames_dir = Path(sys.argv[sys.argv.index("--app-gif") + 1])
     files = sorted(frames_dir.glob("app_*.png"))
-    last = {f.name[:5]: f for f in files}                       # the last frame of each page is held
+    last = {f.name[:6]: f for f in files}                       # the last frame of each page is held
     shots = [Image.open(f).convert("RGB") for f in files]
     shots = [im.resize((800, round(im.height * 800 / im.width)), Image.LANCZOS) for im in shots]
     pal = [im.quantize(colors=112, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for im in shots]
